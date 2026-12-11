@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Intranet Docente: ficha</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root { --azul: #22577a; --azul-osc: #163a52; --suave: #eef4f8; --tinta: #14202b; --gris: #55606b; --linea: #dfe5ea; --acento: #f2a541; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; color: var(--tinta); font-family: Inter, "Segoe UI", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hoja { width: 210mm; height: 297mm; padding: 14mm 15mm 12mm; position: relative; overflow: hidden; page-break-after: always; }
+  .hoja:last-child { page-break-after: auto; }
+  .marca { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15px; color: var(--azul); letter-spacing: .02em; }
+  .marca i { width: 30px; height: 30px; border-radius: 8px; background: var(--azul); display: inline-grid; place-items: center; }
+  .marca i::after { content: ""; width: 12px; height: 7px; border-left: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(-45deg) translate(1px, -2px); }
+  h1 { font-size: 33px; line-height: 1.08; margin: 7mm 0 3.5mm; letter-spacing: -.02em; max-width: 150mm; }
+  h1 em { font-style: normal; color: var(--azul); }
+  .bajada { font-size: 14px; line-height: 1.5; color: var(--gris); margin: 0 0 6mm; max-width: 158mm; }
+  .captura { border-radius: 10px; border: 1px solid var(--linea); box-shadow: 0 10px 30px rgba(20, 32, 43, .12); display: block; width: 100%; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin-top: 7mm; }
+  .tarj { border: 1px solid var(--linea); border-radius: 10px; padding: 4mm 4.2mm; }
+  .tarj b { display: block; font-size: 13px; margin-bottom: 1.5mm; }
+  .tarj span { font-size: 11.2px; line-height: 1.45; color: var(--gris); display: block; }
+  .tarj::before { content: ""; display: block; width: 22px; height: 4px; border-radius: 2px; background: var(--azul); margin-bottom: 2.5mm; }
+  .pie { position: absolute; left: 15mm; right: 15mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 10.5px; color: var(--gris); border-top: 1px solid var(--linea); padding-top: 3mm; }
+  h2 { font-size: 19px; margin: 0 0 3.5mm; letter-spacing: -.01em; }
+  .dos { display: grid; grid-template-columns: 1.5fr 1fr; gap: 8mm; align-items: center; }
+  .lista { margin: 0; padding: 0; list-style: none; }
+  .lista li { font-size: 12px; line-height: 1.45; padding: 2.2mm 0 2.2mm 6mm; border-bottom: 1px solid var(--linea); position: relative; }
+  .lista li::before { content: ""; position: absolute; left: 0; top: 3.6mm; width: 7px; height: 7px; border-radius: 50%; background: var(--azul); }
+  .lista li:last-child { border-bottom: 0; }
+  .pasos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 0 0 6mm; }
+  .paso { background: var(--suave); border-radius: 10px; padding: 3.5mm; font-size: 11.2px; line-height: 1.4; color: var(--gris); }
+  .paso b { display: block; color: var(--tinta); font-size: 12.5px; margin-bottom: 1mm; }
+  .paso i { font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--azul); color: #fff; font-size: 11px; font-weight: 700; margin-bottom: 2mm; }
+  .precios { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm; }
+  .precio { border: 1px solid var(--linea); border-radius: 12px; padding: 4.5mm; text-align: center; }
+  .precio.dest { border: 2px solid var(--azul); background: var(--suave); }
+  .precio small { display: block; font-size: 11.5px; color: var(--gris); }
+  .precio strong { display: block; font-size: 25px; letter-spacing: -.02em; margin: 1.5mm 0 .5mm; color: var(--azul-osc); }
+  .nota { font-size: 11px; color: var(--gris); line-height: 1.5; margin: 3mm 0 0; }
+  .seg { margin-top: 5mm; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 6mm; }
+  .seg div { font-size: 11.2px; line-height: 1.45; color: var(--gris); }
+  .seg b { color: var(--tinta); }
+  .contacto { margin-top: 5mm; background: var(--azul); color: #fff; border-radius: 12px; padding: 5mm 6mm; display: flex; justify-content: space-between; align-items: center; }
+  .contacto b { font-size: 16px; }
+  .contacto span { font-size: 12px; opacity: .9; }
+  .cel { width: 100%; border-radius: 18px; border: 1px solid var(--linea); box-shadow: 0 10px 30px rgba(20, 32, 43, .14); }
+</style>
+</head>
+<body>
+<section class="hoja">
+  <div class="marca"><i></i>INTRANET DOCENTE</div>
+  <h1>Las notas, los apoyos y la convivencia de cada curso, <em>en un solo lugar</em>.</h1>
+  <p class="bajada">Una intranet simple para profesores y profesoras: funciona en el computador y en el celular, con letra grande para quien la necesite, y con los datos de tu colegio separados de cualquier otro.</p>
+  <img class="captura" src="img-inicio.png" alt="Inicio de la intranet: los cursos de una profesora">
+  <div class="grid">
+    <div class="tarj"><b>Notas sin trabajo doble</b><span>Por curso y asignatura, desde Excel o a mano. Notas de proceso y producto, semestres, todo el año y listas para pasar al libro de clases.</span></div>
+    <div class="tarj"><b>Estudiantes con apoyo</b><span>PIE, PACI y evaluación diferenciada con sus medidas, a la vista de todo el equipo del curso. Sin diagnósticos.</span></div>
+    <div class="tarj"><b>Anotaciones al instante</b><span>Las faltas del reglamento de tu colegio como botones. Las graves llegan por correo a Inspectoría o Convivencia.</span></div>
+    <div class="tarj"><b>Orden de la sala</b><span>Plano de la sala por lista o al azar, con quienes deben sentarse adelante. Se imprime en una hoja.</span></div>
+    <div class="tarj"><b>Entrevistas y agenda</b><span>Registro de entrevistas con acuerdos y acta para firmar. Agenda de pruebas y entregas de cada curso.</span></div>
+    <div class="tarj"><b>Nada se pierde</b><span>Guardado automático en el equipo, copia antes de cada cambio y respaldo completo todas las noches.</span></div>
+  </div>
+  <div class="pie"><span>Intranet Docente</span><span>Imágenes con datos inventados</span></div>
+</section>
+
+<section class="hoja">
+  <div class="dos">
+    <div>
+      <h2>Para el equipo directivo</h2>
+      <ul class="lista">
+        <li><b>Notas de todos los cursos</b> en una sola vista, para UTP y Dirección.</li>
+        <li><b>Administración propia:</b> el colegio sube sus listas desde Excel, invita a sus profesores por correo y elige qué módulos usar.</li>
+        <li><b>Tu reglamento, tus reglas:</b> las faltas, a quién se avisa y el peso de las notas de proceso los define el colegio.</li>
+        <li><b>Respaldo en un clic:</b> todos los datos del colegio en un archivo, cuando lo necesites.</li>
+        <li><b>En el celular, como una app:</b> se instala desde el navegador, con PIN de 4 números en el equipo propio.</li>
+      </ul>
+    </div>
+    <div><img class="cel" src="img-celular.png" alt="La intranet en el celular"></div>
+  </div>
+
+  <h2 style="margin-top:6mm">Así se implementa</h2>
+  <div class="pasos">
+    <div class="paso"><i>1</i><b>Instalación</b>Tu intranet propia, con el nombre, logo y color del colegio.</div>
+    <div class="paso"><i>2</i><b>Listas</b>Cargamos cursos, estudiantes y profesores desde tus Excel.</div>
+    <div class="paso"><i>3</i><b>Capacitación</b>Dos horas con el equipo. Es tan simple como el celular.</div>
+    <div class="paso"><i>4</i><b>Acompañamiento</b>Soporte en días hábiles y mejoras incluidas.</div>
+  </div>
+
+  <h2>Precio mensual por colegio</h2>
+  <div class="precios">
+    <div class="precio"><small>Hasta 300 estudiantes</small><strong>$99.000</strong><small>+ IVA al mes</small></div>
+    <div class="precio dest"><small>De 301 a 700 estudiantes</small><strong>$149.000</strong><small>+ IVA al mes</small></div>
+    <div class="precio"><small>Más de 700 estudiantes</small><strong>$199.000</strong><small>+ IVA al mes</small></div>
+  </div>
+  <p class="nota">Implementación, una sola vez: $150.000 + IVA (configuración, carga de listas y 2 horas de capacitación). Contrato anual. Incluye actualizaciones, soporte y respaldos.</p>
+
+  <div class="seg">
+    <div><b>Datos separados.</b> Cada colegio tiene su propia base de datos.</div>
+    <div><b>Datos del colegio.</b> Se pueden descargar completos en cualquier momento.</div>
+    <div><b>Privacidad.</b> El RUT de los estudiantes no llega al equipo de los profesores.</div>
+    <div><b>Contrato con encargo de tratamiento</b> de datos según la Ley 19.628 y la Ley 21.719.</div>
+  </div>
+
+  <div class="contacto"><div><b>¿Lo vemos en tu colegio?</b><br><span>Una demostración de 30 minutos, con datos inventados.</span></div><span>[correo] · [teléfono]</span></div>
+  <div class="pie"><span>Intranet Docente</span><span>Precios en pesos chilenos</span></div>
+</section>
+</body>
+</html>

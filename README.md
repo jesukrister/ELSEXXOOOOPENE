@@ -1,0 +1,146 @@
+# Intranet Docente
+
+Una intranet para profesores que se instala por separado en cada colegio. Cada colegio tiene su propio servidor y su propia base de datos en tu cuenta de Cloudflare. Así los datos de un colegio nunca se mezclan con los de otro. Cuando mejoras el código, se actualizan todos de una vez.
+
+**Qué trae (versión 1):**
+- Notas por curso y asignatura. Se pueden cargar desde Excel. Incluye notas de proceso y de producto con su peso, trabajos en dos partes, primer y segundo semestre, «Todo el año», «Pasar al libro de clases» y la recuperación de evaluaciones borradas.
+- Estudiantes con apoyo (PIE, PACI, evaluación diferenciada), sin diagnósticos.
+- Orden de la sala, orden de la lista y profesor/a jefe.
+- Anotaciones con el reglamento de cada colegio. Las faltas graves se avisan por correo.
+- Registro de entrevistas, agenda de pruebas y guardado automático en el equipo.
+- PIN por equipo y copias de seguridad automáticas (antes de cada cambio y todas las noches).
+- **Administración del colegio** (`/admin/`): datos, logo y color del colegio, módulos contratados, cursos y asignaturas, carga de estudiantes y profesores desde Excel, invitaciones por correo, reglamento, respaldo completo y registro de cambios.
+
+## Carpetas
+
+| Carpeta | Qué hay |
+|---|---|
+| `servidor/worker.js` | El servidor (Cloudflare Worker). Crea solo sus tablas la primera vez. |
+| `publico/` | Las páginas: `intranet/` (profesores), `admin/` (administración del colegio) y `base/` (estilos compartidos y el lector de Excel). |
+| `correo/correo.gs` | El script de Google que envía los códigos y avisos por correo. |
+| `colegios/` | Una ficha `.json` por colegio instalado. `_ejemplo.json` es solo un ejemplo. |
+| `scripts/` | `nuevo-colegio.mjs`, `actualizar-todos.mjs` y `local.mjs` (la demo en tu computador). |
+| `pruebas/` | Las pruebas automáticas, con un colegio inventado: `api.test.mjs` (servidor) y `ui.test.mjs` (navegador). |
+| `docs/` | Contrato, encargo de tratamiento de datos, política de privacidad, guía para el colegio y ficha de venta. |
+| `capturas/` | Imágenes de la intranet con datos inventados, para la ficha y las presentaciones. |
+
+## 1. Probarla en tu computador (sin Cloudflare)
+
+Necesitas Node.js 22 o más nuevo ([nodejs.org](https://nodejs.org), versión LTS).
+
+```
+npm install
+node scripts/local.mjs --demo
+```
+
+Abre `http://localhost:8787/intranet/`. Puedes entrar como `direccion@demo.test` (administración) o `lenguaje@demo.test`, `matematica@demo.test`, etc. La contraseña de todos es `Demo.2026!`. Todos los datos son inventados. Esto sirve para mostrársela a un colegio en una reunión.
+
+Para un colegio vacío, usa `node scripts/local.mjs`. Ahí los códigos de entrada aparecen en la consola. Los datos quedan en `.local/`, y `--borrar` empieza de cero.
+
+## 2. Preparar todo una sola vez
+
+1. **Cloudflare:**
+   - Crea una cuenta y activa **Workers Paid** (US$5 al mes; sirve para todos los colegios juntos).
+   - En la terminal: `npx wrangler login`.
+2. **Correo:** sigue las instrucciones de `correo/correo.gs`. Con eso obtienes la dirección del script y su clave.
+   - Copia `secretos.local.ejemplo.json` como `secretos.local.json` y pon ahí `CORREO_URL` y `CORREO_CLAVE`. Ese archivo nunca se sube a GitHub.
+   - Una cuenta de Gmail normal envía hasta 100 correos al día. Con Google Workspace son 1.500.
+   - Si el colegio tiene Workspace, lo mejor es que el script se publique con una cuenta del colegio. Así los correos salen con su nombre. Usa `--correo-url` y `--correo-clave` al instalarlo.
+3. **GitHub:**
+   - Crea un repositorio **privado** tuyo y sube esta carpeta.
+   - En *Settings › Secrets and variables › Actions* agrega:
+     - `CLOUDFLARE_API_TOKEN`: créalo en Cloudflare › *My Profile › API Tokens* con la plantilla «Edit Cloudflare Workers», y súmale el permiso *Account › D1 › Edit*.
+     - `CLOUDFLARE_ACCOUNT_ID`
+     - `CORREO_URL`
+     - `CORREO_CLAVE`
+
+## 3. Instalar un colegio nuevo
+
+Desde tu computador:
+
+```
+node scripts/nuevo-colegio.mjs --slug colegio-los-andes --nombre "Colegio Los Andes" --admin direccion@colegiolosandes.cl
+```
+
+O desde GitHub: *Actions › Instalar un colegio nuevo › Run workflow*.
+
+El script hace esto:
+1. Crea la base de datos `intranet-colegio-los-andes`.
+2. Publica la intranet.
+3. Guarda las claves.
+4. Deja creada la cuenta de administración del correo que indicaste.
+5. Escribe `colegios/colegio-los-andes.json`.
+
+Si lo corres en tu computador, sube esa ficha a GitHub para que el colegio reciba las actualizaciones.
+
+- **Dirección:**
+  - Sin dominio, queda en `https://intranet-colegio-los-andes.<tu-cuenta>.workers.dev/intranet/`.
+  - Con `--dominio intranet.colegiolosandes.cl`, queda en ese dominio. El dominio tiene que estar en tu cuenta de Cloudflare.
+  - Otra opción es comprar un dominio para el producto y darle un subdominio a cada colegio (`losandes.tudominio.cl`).
+- **Después de instalar:** la persona de administración entra a `/intranet/` con «Primera vez u olvidé mi contraseña». Luego abre «Administración del colegio» en el menú y sigue la lista «Para dejar lista la intranet» (ver `docs/guia-para-el-colegio.md`).
+
+## 4. Actualizar todos los colegios
+
+Cada vez que subes a `main` un cambio en `servidor/`, `publico/` o `colegios/`, GitHub hace lo siguiente:
+1. Corre las pruebas.
+2. Si alguna falla, no publica nada.
+3. Si todas pasan, publica la versión nueva en todos los colegios y revisa que cada uno responda.
+
+A mano: `node scripts/actualizar-todos.mjs`, o `--solo colegio-los-andes` para un solo colegio.
+
+Antes de cada cambio, sube el número `VERSION` al comienzo de `servidor/worker.js` y el `?v=` de los archivos en los `index.html`. Así los navegadores cargan lo nuevo.
+
+## 5. Suspender o dar de baja un colegio
+
+- **Suspender** (por ejemplo, por falta de pago):
+  - En su ficha pon `"estado": "suspendido"` y actualiza.
+  - Los profesores ven un aviso. La administración igual puede entrar y descargar su respaldo.
+  - Para reactivarlo, vuelve a `"activo"`.
+- **Dar de baja:**
+  1. El colegio descarga su respaldo en *Administración › Respaldo*. Es un archivo con todos sus datos.
+  2. Borra el Worker y la base de datos en Cloudflare.
+  3. Borra su ficha.
+  - El contrato dice en cuántos días se borran los datos.
+
+## 6. Copias de seguridad
+
+Cada colegio guarda copias de tres formas:
+- Una copia de cada evaluación, apoyo, sala o anotación antes de cambiarla. Se guarda 4 meses y se recupera desde la intranet.
+- Una copia completa todas las noches a las 3 AM de Chile. Se guarda 30 días.
+- Además, D1 permite volver la base a cualquier minuto de los últimos 30 días: `npx wrangler d1 time-travel restore intranet-<colegio> --timestamp=...`.
+
+Las notas no se copian a GitHub, a propósito, por privacidad.
+
+## 7. Pruebas
+
+```
+npm run probar            # servidor: colegio inventado de punta a punta
+node pruebas/ui.test.mjs  # navegador (necesita Playwright y Chromium)
+```
+
+## Costos y precios sugeridos
+
+| | Mensual |
+|---|---|
+| Cloudflare Workers Paid (todos los colegios) | US$5 |
+| Claude (plan Max) | US$200 |
+| Dominio del producto (opcional) | ~$1.000 |
+| **Total aprox.** (dólar a $1.028) | **~$212.000** |
+
+**Precio sugerido**, mensual por colegio, más IVA, con contrato anual:
+
+| Tamaño del colegio | Mensual |
+|---|---|
+| Hasta 300 estudiantes | $99.000 |
+| De 301 a 700 | $149.000 |
+| Más de 700 | $199.000 |
+
+La implementación cuesta $150.000, una sola vez. Incluye cargar listas y profesores, configurar y 2 horas de capacitación.
+
+Con 3 colegios cubres los costos fijos. Cada colegio nuevo casi no suma costo de servidor; lo que suma es tiempo de soporte.
+
+## Límites que conviene conocer
+
+- Una cuenta de Cloudflare con Workers Paid admite cientos de Workers y bases D1, de sobra para este uso.
+- Cada colegio usa un «cron» cada 5 minutos para las copias nocturnas. Cloudflare limita la cantidad de crons por cuenta (revisa el límite vigente en su documentación si llegas a muchos colegios).
+- Los datos quedan en servidores de Cloudflare fuera de Chile. Eso se informa en el contrato y en el encargo de tratamiento (`docs/`).

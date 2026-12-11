@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Seguridad: solo se cargan scripts del propio sitio -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Administración del colegio</title>
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/png" sizes="192x192" href="../intranet/icono-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../base/app.css">
+  <link rel="stylesheet" href="../base/utp.css">
+  <link rel="stylesheet" href="../intranet/intranet.css?v=1">
+  <link rel="stylesheet" href="admin.css?v=1">
+  <script src="../intranet/letra.js?v=1"></script>
+</head>
+<body class="sin-tabs">
+  <header class="barra">
+    <img class="barra__logo" id="adLogo" src="../intranet/icono-192.png" alt="" width="40" height="40">
+    <div class="barra__texto">
+      <strong>Administración del colegio</strong>
+      <span id="adColegio"></span>
+    </div>
+    <div class="letra" role="group" aria-label="Tamaño de la letra">
+      <span class="letra__txt" aria-hidden="true">Letra</span>
+      <button type="button" class="letra__b letra__b--1" data-letra-a="1" aria-pressed="true" aria-label="Letra normal" title="Letra normal">A</button>
+      <button type="button" class="letra__b letra__b--2" data-letra-a="2" aria-pressed="false" aria-label="Letra grande" title="Letra grande">A</button>
+      <button type="button" class="letra__b letra__b--3" data-letra-a="3" aria-pressed="false" aria-label="Letra muy grande" title="Letra muy grande">A</button>
+    </div>
+  </header>
+  <main class="contenido in-contenido ad-contenido">
+    <nav class="ad-tabs" id="adTabs" aria-label="Secciones" hidden></nav>
+    <div id="adMsg" aria-live="polite"></div>
+    <div id="admin"><p class="vacio">Cargando…</p></div>
+  </main>
+  <script src="admin.js?v=1"></script>
+</body>
+</html>

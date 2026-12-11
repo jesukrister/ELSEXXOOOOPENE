@@ -1,0 +1,7 @@
+node_modules/
+.generado/
+.local/
+.wrangler/
+secretos.local.json
+*.sqlite
+.DS_Store

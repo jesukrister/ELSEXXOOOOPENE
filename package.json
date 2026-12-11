@@ -1,0 +1,19 @@
+{
+  "name": "intranet-docente",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Intranet para profesores, una instalación por colegio (Cloudflare Workers + D1).",
+  "scripts": {
+    "probar": "node pruebas/api.test.mjs",
+    "nuevo-colegio": "node scripts/nuevo-colegio.mjs",
+    "actualizar-todos": "node scripts/actualizar-todos.mjs",
+    "local": "node scripts/local.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

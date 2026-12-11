@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Seguridad: solo se cargan scripts del propio sitio -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Intranet docente</title>
+  <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Intranet">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icono-192.png">
+  <link rel="apple-touch-icon" href="icono-apple-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../base/app.css">
+  <link rel="stylesheet" href="../base/utp.css">
+  <link rel="stylesheet" href="intranet.css?v=1">
+  <script src="letra.js?v=1"></script>
+</head>
+<body class="sin-tabs">
+  <header class="barra">
+    <button type="button" class="barra__menu" id="inMenuBtn" hidden aria-label="Abrir el menú" aria-expanded="false" aria-controls="inMenu">
+      <svg class="in-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
+    </button>
+    <img class="barra__logo" src="icono-192.png" alt="" width="40" height="40">
+    <div class="barra__texto">
+      <strong>Intranet docente</strong>
+      <span id="quien"></span>
+    </div>
+    <span class="barra__red" id="sinRed" hidden>Sin conexión</span>
+    <div class="letra" role="group" aria-label="Tamaño de la letra">
+      <span class="letra__txt" aria-hidden="true">Letra</span>
+      <button type="button" class="letra__b letra__b--1" data-letra-a="1" aria-pressed="true" aria-label="Letra normal" title="Letra normal">A</button>
+      <button type="button" class="letra__b letra__b--2" data-letra-a="2" aria-pressed="false" aria-label="Letra grande" title="Letra grande">A</button>
+      <button type="button" class="letra__b letra__b--3" data-letra-a="3" aria-pressed="false" aria-label="Letra muy grande" title="Letra muy grande">A</button>
+    </div>
+  </header>
+
+  <div class="in-marco">
+    <!-- Menú (con «Menú de la intranet docente»): al costado en el computador; en el celular se abre con el botón de tres rayas -->
+    <nav class="in-menu" id="inMenu" aria-label="Menú de la intranet" hidden></nav>
+    <div class="in-menu-fondo" id="inMenuFondo" hidden></div>
+    <main class="contenido in-contenido">
+      <div class="vista">
+        <div class="tarjeta instalar" id="instalar" hidden></div>
+        <div id="intranet" aria-live="polite"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../base/instalar.js"></script>
+  <script src="intranet.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+/* Administración del colegio (/admin/): usa el mismo diseño de la intranet (intranet.css) y suma las pestañas,
+   las tablas y los formularios de esta página. */
+.ad-contenido { max-width: 1100px; }
+.ad-contenido .in-h1 { margin: 0 0 .9rem; }
+.ad-pasos li { margin-bottom: .45rem; }
+.ad-pasos a { color: var(--tinta); text-decoration-color: var(--primario); text-underline-offset: 3px; }
+.ad-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1.25rem; padding: .35rem; background: #eef0f3; border-radius: 14px; }
+.ad-tab { flex: 1 1 auto; min-height: 44px; padding: .55rem .9rem; border: 0; border-radius: 10px; background: transparent; color: var(--tinta); font: 600 .95rem/1.2 var(--sans); cursor: pointer; text-decoration: none; text-align: center; }
+.ad-tab:hover { background: #fff; }
+.ad-tab[aria-current="page"] { background: var(--primario); color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .2); }
+.ad-sec { margin-bottom: 1.25rem; }
+.ad-sec h2 { margin: 0 0 .6rem; font-size: 1.15rem; }
+.ad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .9rem 1.1rem; }
+.ad-grid .campo { margin: 0; }
+.ad-ancho { grid-column: 1 / -1; }
+.ad-form input[type="text"], .ad-form input[type="email"], .ad-form input[type="number"], .ad-form textarea, .ad-form select,
+.ad-tabla input[type="text"], .ad-tabla textarea, .ad-tabla select { width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--linea-fuerte); border-radius: 10px; font: 400 1rem/1.35 var(--sans); background: #fff; color: var(--tinta); }
+.ad-form textarea, .ad-tabla textarea { min-height: 2.6rem; resize: vertical; }
+.ad-color { display: flex; align-items: center; gap: .6rem; }
+.ad-color input[type="color"] { width: 56px; height: 44px; padding: 2px; border: 1px solid var(--linea-fuerte); border-radius: 10px; background: #fff; }
+.ad-logo { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; }
+.ad-logo img { width: 64px; height: 64px; object-fit: contain; border-radius: 12px; border: 1px solid var(--linea); background: #fff; }
+.ad-modulos { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: .4rem 1rem; }
+.ad-marco { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--linea); border-radius: 12px; background: #fff; }
+.ad-tabla { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.ad-tabla th, .ad-tabla td { padding: .55rem .65rem; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; }
+.ad-tabla th { background: #f8f9fb; font-weight: 700; font-size: .85rem; color: var(--suave); white-space: nowrap; }
+.ad-tabla tr:last-child td { border-bottom: 0; }
+.ad-tabla .ad-num { text-align: right; white-space: nowrap; }
+.ad-tabla .ad-acc { white-space: nowrap; text-align: right; }
+.ad-chip { display: inline-block; margin: 0 .25rem .25rem 0; padding: .1rem .55rem; border-radius: 999px; background: #eef0f3; font-size: .82rem; font-weight: 600; }
+.ad-chip--si, .ad-chip--no { white-space: nowrap; }
+.ad-chip--si { background: #dcfae6; color: #067647; }
+.ad-chip--no { background: #fef0c7; color: #93370d; }
+.ad-chip--admin { background: var(--primario-suave); color: var(--primario-oscuro); }
+.ad-malas { margin: .6rem 0 0; padding-left: 1.2rem; color: var(--rojo); font-size: .92rem; }
+.ad-subir { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.ad-asigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .25rem .8rem; margin: .3rem 0 .6rem; }
+.ad-curso-prof { padding: .7rem .8rem; border: 1px solid var(--linea); border-radius: 12px; margin-bottom: .6rem; background: #fbfcfd; }
+.ad-curso-prof > .casilla { font-weight: 700; }
+.ad-tabla .ad-falta-g { width: 8.5rem; }
+.ad-tabla .ad-falta-c { width: 5rem; }
+.ad-bajo { color: var(--suave); font-size: .88rem; }
+.ad-estado { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+.ad-estado div { min-width: 140px; }
+.ad-estado strong { display: block; font-size: 1.6rem; line-height: 1.1; }
+@media (max-width: 700px) {
+  /* En el celular las pestañas van en una sola fila que se desliza */
+  .ad-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .ad-tabs::-webkit-scrollbar { display: none; }
+  .ad-tab { flex: 0 0 auto; font-size: .92rem; padding: .5rem .8rem; }
+  .barra__texto strong { font-size: 1rem; }
+  .ad-tabla { font-size: .9rem; }
+  .ad-tabla--cartas thead { display: none; }
+  .ad-tabla--cartas tr { display: block; padding: .5rem .2rem; border-bottom: 1px solid var(--linea); }
+  .ad-tabla--cartas td { display: block; border: 0; padding: .25rem .5rem; }
+  .ad-tabla--cartas td[data-l]::before { content: attr(data-l); display: block; font-size: .78rem; font-weight: 700; color: var(--suave); }
+  .ad-tabla--cartas .ad-acc, .ad-tabla--cartas .ad-num { text-align: left; }
+}

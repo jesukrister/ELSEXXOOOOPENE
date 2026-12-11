@@ -1,0 +1,25 @@
+# Privacidad de la Intranet Docente
+
+*Para los profesores y funcionarios que usan la intranet. Se puede publicar tal cual; completa los [corchetes].*
+
+**Quién decide sobre los datos.** Tu colegio, [NOMBRE DEL COLEGIO], es el responsable de los datos de la intranet. [PROVEEDOR] presta el servicio por encargo del colegio y no usa los datos para nada más.
+
+**Qué datos tuyos se guardan.**
+- Tu nombre, tu correo institucional, tus cursos y asignaturas.
+- La huella cifrada de tu contraseña y de tu PIN. Nadie puede verlos.
+- Lo que anotas en la intranet: notas, apoyos, sala, anotaciones, entrevistas y fechas.
+
+**Qué datos de estudiantes ves.**
+- Solo los de tus cursos.
+- El RUT de los estudiantes no llega a tu equipo.
+- **No escribas diagnósticos ni datos de salud** en ningún campo.
+
+**Guardado automático en tu equipo.** Si el colegio lo activó, lo que escribes queda guardado en tu navegador hasta que lo guardas en la intranet. Así no se pierde si se corta la luz o internet. Si usas un computador compartido, cierra la sesión al terminar.
+
+**Correos.**
+- Recibes correos solo para entrar (códigos de 6 números) y con la invitación inicial.
+- Si el colegio lo configuró, quienes reciben las faltas graves reciben también esos avisos.
+
+**Dónde se guardan.** En servidores de Cloudflare fuera de Chile, en una base de datos solo de tu colegio, con conexión cifrada y copias de seguridad.
+
+**Tus derechos.** Puedes pedir acceso, corrección o eliminación de tus datos a la administración de tu colegio: [correo de contacto del colegio].

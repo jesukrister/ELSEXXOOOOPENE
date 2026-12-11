@@ -1,0 +1,55 @@
+# Instala la intranet para un colegio nuevo desde GitHub (Actions › Instalar un colegio nuevo › Run workflow).
+# Al terminar guarda colegios/<slug>.json en el repositorio, para que reciba las actualizaciones.
+# Secretos del repositorio: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CORREO_URL y CORREO_CLAVE.
+name: Instalar un colegio nuevo
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Nombre corto (minúsculas y guiones), ej.: colegio-los-andes"
+        required: true
+      nombre:
+        description: "Nombre del colegio"
+        required: true
+      admin:
+        description: "Correo de quien administra la intranet en el colegio"
+        required: true
+      dominio:
+        description: "Dominio propio (opcional, debe estar en tu Cloudflare), ej.: intranet.colegiolosandes.cl"
+        required: false
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: actualizar-colegios
+  cancel-in-progress: false
+jobs:
+  instalar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: node --no-warnings pruebas/api.test.mjs
+      - name: Instalar
+        run: node scripts/nuevo-colegio.mjs
+        env:
+          SLUG: ${{ inputs.slug }}
+          NOMBRE: ${{ inputs.nombre }}
+          ADMIN: ${{ inputs.admin }}
+          DOMINIO: ${{ inputs.dominio }}
+          CORREO_URL: ${{ secrets.CORREO_URL }}
+          CORREO_CLAVE: ${{ secrets.CORREO_CLAVE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Guardar la ficha del colegio
+        env:
+          SLUG: ${{ inputs.slug }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "colegios/${SLUG}.json"
+          git commit -m "Colegio nuevo: ${SLUG}" || echo "Sin cambios"
+          git push
