@@ -3,12 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Intranet para profesores, una instalación por colegio (Cloudflare Workers + D1).",
+  "description": "Intranet para profesores y app para familias y directivos, una instalación por colegio (Cloudflare Workers + D1).",
   "scripts": {
-    "probar": "node pruebas/api.test.mjs",
+    "probar": "node pruebas/api.test.mjs && node pruebas/app.test.mjs",
     "nuevo-colegio": "node scripts/nuevo-colegio.mjs",
     "actualizar-todos": "node scripts/actualizar-todos.mjs",
-    "local": "node scripts/local.mjs"
+    "local": "node scripts/local.mjs",
+    "estado": "node scripts/estado-colegios.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"

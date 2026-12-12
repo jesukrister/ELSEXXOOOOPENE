@@ -1,21 +1,39 @@
-# Instala la intranet para un colegio nuevo desde GitHub (Actions › Instalar un colegio nuevo › Run workflow).
-# Al terminar guarda colegios/<slug>.json en el repositorio, para que reciba las actualizaciones.
+# Instala un colegio nuevo con un clic: Actions › Instalar un colegio nuevo › Run workflow, llenas el formulario y listo.
+# Deja la intranet docente, la administración y (si el plan la incluye) la app para familias y directivos.
+# Al terminar guarda colegios/<slug>.json en el repositorio, para que reciba las actualizaciones, y muestra las direcciones
+# en el resumen del trabajo.
 # Secretos del repositorio: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CORREO_URL y CORREO_CLAVE.
 name: Instalar un colegio nuevo
 on:
   workflow_dispatch:
     inputs:
-      slug:
-        description: "Nombre corto (minúsculas y guiones), ej.: colegio-los-andes"
-        required: true
       nombre:
         description: "Nombre del colegio"
         required: true
       admin:
-        description: "Correo de quien administra la intranet en el colegio"
+        description: "Correo de quien administra en el colegio (recibe el código para entrar la primera vez)"
         required: true
+      incluye:
+        description: "Qué incluye"
+        type: choice
+        options:
+          - "Intranet + App para familias"
+          - "Solo intranet"
+        default: "Intranet + App para familias"
+      color:
+        description: "Color principal (opcional; el colegio lo puede cambiar), ej.: #2d6a4f"
+        required: false
+        default: ""
+      plan:
+        description: "Plan contratado (opcional, para tu registro), ej.: hasta 300 estudiantes"
+        required: false
+        default: ""
       dominio:
         description: "Dominio propio (opcional, debe estar en tu Cloudflare), ej.: intranet.colegiolosandes.cl"
+        required: false
+        default: ""
+      slug:
+        description: "Nombre corto (opcional; si no, sale del nombre), ej.: colegio-los-andes"
         required: false
         default: ""
 permissions:
@@ -32,21 +50,28 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: node --no-warnings pruebas/api.test.mjs
+      - name: Probar
+        run: |
+          node --no-warnings pruebas/api.test.mjs
+          node --no-warnings pruebas/app.test.mjs
       - name: Instalar
+        id: instalar
         run: node scripts/nuevo-colegio.mjs
         env:
-          SLUG: ${{ inputs.slug }}
           NOMBRE: ${{ inputs.nombre }}
           ADMIN: ${{ inputs.admin }}
+          APP: ${{ inputs.incluye }}
+          COLOR: ${{ inputs.color }}
+          PLAN_TEXTO: ${{ inputs.plan }}
           DOMINIO: ${{ inputs.dominio }}
+          SLUG: ${{ inputs.slug }}
           CORREO_URL: ${{ secrets.CORREO_URL }}
           CORREO_CLAVE: ${{ secrets.CORREO_CLAVE }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Guardar la ficha del colegio
         env:
-          SLUG: ${{ inputs.slug }}
+          SLUG: ${{ steps.instalar.outputs.slug }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

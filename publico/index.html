@@ -2,12 +2,36 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="refresh" content="0; url=intranet/">
-  <title>Intranet docente</title>
+  <title>Colegio</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/icono/192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app/app.css?v=1">
 </head>
 <body>
-  <p><a href="intranet/">Abrir la intranet docente</a></p>
+  <main class="ap-contenido">
+    <div class="ap-entrar">
+      <div class="ap-entrar__cab">
+        <img class="ap-entrar__logo" id="inLogo" src="/icono/192.png" alt="" width="84" height="84">
+        <h1 class="ap-h1" id="inNombre">Colegio</h1>
+        <p class="ap-sub">¿Qué quieres abrir?</p>
+      </div>
+      <a class="ap-tarjeta" href="app/" style="text-decoration:none;color:inherit">
+        <strong class="ap-h2">App para familias y estudiantes</strong>
+        <p class="ap-sub">Notas, agenda y avisos del colegio. Entras con el RUT del estudiante y tu código.</p>
+      </a>
+      <a class="ap-tarjeta" href="intranet/" style="text-decoration:none;color:inherit">
+        <strong class="ap-h2">Intranet docente</strong>
+        <p class="ap-sub">Para profesores: notas, estudiantes con apoyo, sala, anotaciones y agenda.</p>
+      </a>
+      <p class="ap-entrar__pie"><a href="admin/">Administración del colegio</a></p>
+    </div>
+  </main>
+  <script src="inicio.js"></script>
 </body>
 </html>

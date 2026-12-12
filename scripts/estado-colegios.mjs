@@ -1,0 +1,38 @@
+// Revisa cómo está cada colegio (lee /estado de cada uno): si responde, su versión, si tiene correo, si la app está
+// encendida y si está suspendido. No necesita claves de Cloudflare.
+//   node scripts/estado-colegios.mjs
+// En GitHub Actions escribe la tabla en el resumen del trabajo y termina con error si un colegio activo no responde.
+import fs from "node:fs";
+import { leerColegios, revisarEstado, urlDe, versionCodigo, conApp } from "./comun.mjs";
+
+const colegios = leerColegios(), version = versionCodigo();
+if (!colegios.length) { console.log("Aún no hay colegios en colegios/."); process.exit(0); }
+const filas = [];
+for (const c of colegios) {
+  const url = urlDe(c), e = url ? await revisarEstado(url) : { ok: false, error: "sin dirección en la ficha" };
+  const problemas = [];
+  if (!e.ok) problemas.push("no responde" + (e.error ? ` (${e.error})` : ""));
+  else {
+    if (e.version !== version) problemas.push(`versión ${e.version}`);
+    if (!e.correo) problemas.push("sin correo");
+    if (!e.admin) problemas.push("sin cuenta de administración");
+    if ((c.estado === "suspendido") !== !!e.suspendido) problemas.push(c.estado === "suspendido" ? "la ficha dice suspendido pero está activo" : "está suspendido pero la ficha dice activo");
+  }
+  filas.push({ c, url, e, problemas });
+}
+const si = (v) => (v ? "sí" : "no");
+console.log(`Versión del código: ${version}\n`);
+for (const { c, url, e, problemas } of filas)
+  console.log(`${problemas.length ? "✗" : "✓"} ${c.nombre} (${c.slug}) ${url || ""}\n    ${e.ok ? `versión ${e.version} · correo ${si(e.correo)} · app ${conApp(c) ? (e.app ? "encendida" : "apagada") : "no incluida"}${e.suspendido ? " · SUSPENDIDO" : ""}` : ""}${problemas.length ? (e.ok ? " · " : "") + "Revisar: " + problemas.join(", ") : ""}`);
+const caidos = filas.filter((f) => f.c.estado !== "suspendido" && !f.e.ok);
+console.log(`\n${filas.length - filas.filter((f) => f.problemas.length).length} de ${filas.length} sin problemas.`);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const celda = (t) => String(t == null ? "" : t).replace(/\|/g, "/");
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    `## Estado de los colegios`, "", `Versión del código: \`${version}\``, "",
+    "| | Colegio | Dirección | Versión | Correo | App | Plan | Revisar |", "|---|---|---|---|---|---|---|---|",
+    ...filas.map(({ c, url, e, problemas }) => `| ${problemas.length ? "✗" : "✓"} | ${celda(c.nombre)}${c.estado === "suspendido" ? " (suspendido)" : ""} | ${celda(url)} | ${celda(e.version || "—")} | ${e.ok ? si(e.correo) : "—"} | ${conApp(c) ? (e.ok ? (e.app ? "encendida" : "apagada") : "—") : "no incluida"} | ${celda(c.plan || "")} | ${celda(problemas.join(", "))} |`),
+    "",
+  ].join("\n"));
+}
+if (caidos.length) { console.error(`\n✗ No responden: ${caidos.map((f) => f.c.slug).join(", ")}`); process.exitCode = 1; }

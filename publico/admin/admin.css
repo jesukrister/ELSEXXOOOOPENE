@@ -57,3 +57,25 @@
   .ad-tabla--cartas td[data-l]::before { content: attr(data-l); display: block; font-size: .78rem; font-weight: 700; color: var(--suave); }
   .ad-tabla--cartas .ad-acc, .ad-tabla--cartas .ad-num { text-align: left; }
 }
+/* App: códigos de acceso y hojas para las familias */
+.ad-codigo { font: 700 1.02rem/1.3 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: .06em; }
+#adImprimir { display: none; }
+@media print {
+  @page { margin: 10mm; }
+  body > *:not(#adImprimir) { display: none !important; }
+  #adImprimir { display: grid !important; grid-template-columns: 1fr 1fr; gap: 0; }
+  .ad-hoja { box-sizing: border-box; height: 84mm; padding: 4.5mm 6mm; border: 1px dashed #98a2b3; break-inside: avoid; page-break-inside: avoid; font: 400 9pt/1.3 Inter, Arial, sans-serif; color: #101828; overflow: hidden; }
+  .ad-hoja__cab { display: flex; align-items: center; gap: 3mm; margin-bottom: 2mm; }
+  .ad-hoja__cab img { width: 11mm; height: 11mm; object-fit: contain; }
+  .ad-hoja__cab strong { display: block; font-size: 10.5pt; line-height: 1.2; }
+  .ad-hoja__cab span { font-size: 8.5pt; color: #475467; }
+  .ad-hoja__para { margin: 0 0 2mm; }
+  .ad-hoja__codigo { margin: 0 0 2.5mm; padding: 2mm 3mm; border: 1.5px solid #101828; border-radius: 3mm; text-align: center; }
+  .ad-hoja__codigo span { display: block; font-size: 8pt; text-transform: uppercase; letter-spacing: .08em; color: #475467; }
+  .ad-hoja__codigo strong { font: 700 16pt/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .12em; }
+  .ad-hoja ol { margin: 0 0 2mm; padding-left: 5mm; }
+  .ad-hoja li { margin-bottom: .8mm; }
+  .ad-hoja__pie { margin: 0; font-size: 8pt; color: #475467; }
+}
+.ad-tabla--app td:first-child { white-space: nowrap; }
+.ad-tabla--app th { white-space: normal; }

@@ -13,6 +13,16 @@ export const FECHA_COMPATIBILIDAD = "2026-11-01";
 export const slugValido = (s) => /^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$/.test(String(s || ""));
 export const correoValido = (c) => /^[^\s@]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(c || ""));
 export const dominioValido = (d) => !d || /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(d);
+export const colorValido = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ""));
+// «Colegio San José de Las Condes» → «colegio-san-jose-de-las-condes» (para el nombre de la base y del servidor)
+export function slugDe(nombre) {
+  let s = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ñ/g, "n").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (s.length > 42) s = s.slice(0, 42).replace(/-[^-]*$/, "") || s.slice(0, 42);
+  s = s.replace(/-+$/, "");
+  return slugValido(s) ? s : slugValido(s + "-intranet") ? s + "-intranet" : "";
+}
+// La app para familias viene en el plan completo; «app: false» = solo la intranet
+export const conApp = (c) => c.app !== false;
 export const versionCodigo = () => (/const VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(RAIZ, "servidor", "worker.js"), "utf8")) || [])[1];
 
 // Fichas de los colegios (las que empiezan con «_» son ejemplos y no se instalan)
@@ -57,10 +67,14 @@ export function escribirConfig(c) {
     `database_id = ${tomlTexto(c.database_id)}`,
     ``,
     `[triggers]`,
-    `crons = ["*/5 * * * *"]`,
+    // Cada minuto: avisos de notas a las familias, recordatorios, cola de notificaciones y respaldo de la noche
+    `crons = ["* * * * *"]`,
     ``,
     `[vars]`,
     `COLEGIO_NOMBRE = ${tomlTexto(c.nombre || "")}`,
+    `COLEGIO_COLOR = ${tomlTexto(colorValido(c.color) ? c.color.toLowerCase() : "")}`,
+    `PLAN = ${tomlTexto(conApp(c) ? "completo" : "intranet")}`,
+    `MODULOS_APAGADOS = ${tomlTexto(Array.isArray(c.modulos_apagados) ? c.modulos_apagados.join(",") : "")}`,
     `SUSPENDIDO = ${tomlTexto(c.estado === "suspendido" ? "1" : "0")}`,
     ``,
     `[observability]`,

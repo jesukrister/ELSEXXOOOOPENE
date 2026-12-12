@@ -12,10 +12,12 @@ const version = versionCodigo();
 
 if (!a["sin-pruebas"]) {
   console.log("Pruebas…");
-  const p = spawnSync(process.execPath, ["--no-warnings", "pruebas/api.test.mjs"], { cwd: RAIZ, encoding: "utf8" });
-  const fin = (p.stdout || "").trim().split("\n").pop();
-  console.log("  " + fin);
-  if (p.status !== 0) { console.error((p.stdout || "") + (p.stderr || "") + "\n✗ Hay pruebas que fallan: no se publicó nada."); process.exit(1); }
+  for (const prueba of ["pruebas/api.test.mjs", "pruebas/app.test.mjs"]) {
+    const p = spawnSync(process.execPath, ["--no-warnings", prueba], { cwd: RAIZ, encoding: "utf8" });
+    const fin = (p.stdout || "").trim().split("\n").pop();
+    console.log(`  ${prueba}: ${fin}`);
+    if (p.status !== 0) { console.error((p.stdout || "") + (p.stderr || "") + "\n✗ Hay pruebas que fallan: no se publicó nada."); process.exit(1); }
+  }
 }
 
 const colegios = leerColegios().filter((c) => !solo || c.slug === solo);

@@ -1330,7 +1330,7 @@
           <tbody>${filas.map((f) => `<tr><td class="in-inf-num">${f.n}</td><th scope="row" class="in-inf-est">${esc(f.e.nombre || f.e.corto || "Estudiante")}</th>${f.notas.map((v) => `<td>${v === null ? '<span class="in-suave">?</span>' : celNota(v)}</td>`).join("")}
             ${grupos.proceso ? `<td class="in-inf-p">${celNota(f.proceso)}</td>` : ""}${grupos.producto ? `<td class="in-inf-p">${celNota(f.producto)}</td>` : ""}<td class="in-inf-p in-inf-fin">${celNota(f.sem)}</td></tr>`).join("")}</tbody>
         </table></div>
-        <p class="in-ayuda">${grupos.proceso && grupos.producto ? `El promedio del semestre es el de proceso (${Math.round(w * 100)} %) y el de producto (${100 - Math.round(w * 100)} %), como en Webclass.` : "El promedio del semestre es el de todas las notas."} Es una estimación con las notas de la intranet: la nota oficial es la de Webclass.</p>
+        <p class="in-ayuda">${grupos.proceso && grupos.producto ? `El promedio del semestre es el de proceso (${Math.round(w * 100)} %) y el de producto (${100 - Math.round(w * 100)} %).` : "El promedio del semestre es el de todas las notas."} Es una estimación con las notas de la intranet: la nota oficial es la del libro de clases.</p>
         ${bajo.length ? `<h3 class="in-inf-h3">Bajo 4,0 (${bajo.length})</h3><ul class="in-inf-bajo">${bajo.sort((a, b) => a.sem - b.sem).map((f) => `<li><span>${esc(f.e.nombre || f.e.corto)}</span><b class="in-rojo">${coma(f.sem.toFixed(1))}</b><small>${f.notas.filter((v) => typeof v === "number" && v < 4).length} de ${f.notas.filter((v) => typeof v === "number").length} notas bajo 4,0</small></li>`).join("")}</ul>` : ""}`;
     }
     return `<section class="tarjeta in-inf-sec"><h2>Notas</h2>${notas}</section>${htmlInfClases(curso, asig, sem)}${htmlInfOa(curso, asig)}`;
@@ -1394,7 +1394,7 @@
           <tbody>${filas.map((f) => `<tr><td class="in-inf-num">${f.n}</td><th scope="row" class="in-inf-est">${esc(f.e.nombre || f.e.corto || "Estudiante")}</th>${f.p.map((v) => `<td>${celNota(v)}</td>`).join("")}<td class="in-inf-p in-inf-fin">${celNota(f.gen)}</td></tr>`).join("")}</tbody>
           <tfoot><tr><td></td><th scope="row" class="in-inf-est">Promedio del curso</th>${promA.map((v) => `<td>${celNota(v)}</td>`).join("")}<td class="in-inf-p in-inf-fin">${celNota(prom != null ? Math.round(prom * 10 + 1e-9) / 10 : null)}</td></tr></tfoot>
         </table></div>
-        <p class="in-ayuda">Cada promedio sale de las notas que los profesores anotan en la intranet (proceso y producto con sus pesos). Es una estimación: la nota oficial es la de Webclass.</p>
+        <p class="in-ayuda">Cada promedio sale de las notas que los profesores anotan en la intranet (proceso y producto con sus pesos). Es una estimación: la nota oficial es la del libro de clases.</p>
         ${conBajo.length ? `<h3 class="in-inf-h3">Con alguna asignatura bajo 4,0 (${conBajo.length})</h3><ul class="in-inf-bajo">${conBajo.map((f) => `<li><span>${esc(f.e.nombre || f.e.corto)}</span><small>${esc(listaY(asigs.map((a, j) => [a, f.p[j]]).filter(([, v]) => v != null && v < 4).map(([a, v]) => `${a} ${coma(v.toFixed(1))}`)))}</small></li>`).join("")}</ul>` : ""}
       </section>`;
   }
@@ -1716,8 +1716,9 @@
   const chipsAnot = (n) => ["leve", "grave", "gravisima"].filter((g) => n[g]).map((g) => `<span class="in-anot-g in-anot-g--${g}">${n[g]} ${n[g] === 1 ? G_ANOT[g][0].toLowerCase() : G_ANOT[g][1].toLowerCase()}</span>`).join("");
   // Qué pasó con los avisos de una falta grave o gravísima recién anotada
   function textoAvisos(av) {
-    if (av.insp) return `Se avisó por correo a ${enc()}.`;
-    return av.sinInsp ? `El colegio aún no anota a quién avisar las faltas graves: avísale en persona a ${enc()}.` : `No se pudo enviar el correo a ${enc()}: avísale en persona.`;
+    const apo = av.apo ? " Al apoderado/a le llegó un aviso al celular." : "";
+    if (av.insp) return `Se avisó por correo a ${enc()}.${apo}`;
+    return (av.sinInsp ? `El colegio aún no anota a quién avisar las faltas graves: avísale en persona a ${enc()}.` : `No se pudo enviar el correo a ${enc()}: avísale en persona.`) + apo;
   }
   function pintarAnot(c, r) {
     const cursos = misCursosAnot(), k = cursoAnot(r), A = st.anot;
@@ -1739,7 +1740,7 @@
       const fila = (x) => { const l = porEst.get(x.id) || [];
         return `<li data-n="${esc(normA(x.nombre + " " + x.corto))}"><a class="in-anot-est" href="${hashAnot({ k, e: x.id })}"><span class="in-anot-est__n">${esc(x.nombre || x.corto)}</span>
           <span class="in-anot-est__c">${l.length ? chipsAnot(cuentaAnot(l)) : '<span class="in-anot-est__sin">Sin anotaciones</span>'}</span></a></li>`; };
-      c.innerHTML = cab(`Elige al estudiante y toca la falta. ${D.conAviso ? `Las graves y gravísimas le llegan al instante a ${esc(enc())}.` : ""} Es un apoyo: el libro de clases sigue igual.`) + chipsCursos + `
+      c.innerHTML = cab(`Elige al estudiante y toca la falta. ${D.conAviso ? `Las graves y gravísimas le llegan al instante a ${esc(enc())}.` : ""}${D.avisoApo ? " El apoderado/a ve las graves y gravísimas en la app del colegio (sin lo que escribas en la nota)." : ""} Es un apoyo: el libro de clases sigue igual.`) + chipsCursos + `
         <section class="tarjeta in-anot-curso-caja">
           <div class="in-anot-cab"><h2>${esc(k)}</h2><span class="in-texto-suave">${plural(D.estudiantes.length, "estudiante", "estudiantes")} · ${plural(D.anotaciones.length, "anotación", "anotaciones")} en ${esc(D.anio)}</span></div>
           ${D.estudiantes.length > 8 ? '<label class="in-anot-buscar"><span class="in-oculto">Buscar estudiante</span><input type="search" id="inAnotBuscar" placeholder="Buscar por nombre" autocomplete="off"></label>' : ""}
@@ -1758,7 +1759,7 @@
     const ops = opcionesAsig(k), guardada = asigGuardada(k), elegida = guardada != null && (guardada === "" || ops.includes(guardada)) ? guardada : ops[0] || "";
     const conf = st.anotConf && D.faltas.find((f) => f.c === st.anotConf);
     const ult = st.anotUlt;
-    const avisoTxt = (f) => f.g === "leve" ? "" : D.conAviso ? `Al anotarla le llega un correo a ${enc()}.` : `Avísale también en persona a ${enc()}.`;
+    const avisoTxt = (f) => f.g === "leve" ? "" : (D.conAviso ? `Al anotarla le llega un correo a ${enc()}.` : `Avísale también en persona a ${enc()}.`) + (D.avisoApo ? " El apoderado/a la ve en la app y le llega un aviso al celular." : "");
     const boton = (f) => `<li><button type="button" class="in-falta" data-a="anot-falta" data-c="${esc(f.c)}" title="${esc(f.texto)}"><span class="in-falta__c">${esc(f.c)}</span><span class="in-falta__t">${esc(f.corto)}</span></button></li>`;
     const item = (a) => { const f = D.faltas.find((x) => x.c === a.c) || { corto: a.corto || a.c, texto: "" };
       const av = a.g === "leve" || !a.insp ? "" : "avisada a " + esc(enc());
@@ -2422,7 +2423,7 @@
   // Promedio de un estudiante en unas evaluaciones (a una décima, 0,05 sube); "" si no tiene notas ahí
   const promDe = (evs, id) => { const v = evs.map((x) => notaDe(x, id)).filter((n) => typeof n === "number"); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10 + 1e-9) / 10 : ""; };
   /* El promedio del semestre de cada estudiante en una asignatura: proceso y producto con su peso (40 % y 60 %, de «Ajustes»)
-     si tiene de los dos; si no, el promedio de todas sus notas del semestre. Es una estimación: la oficial es la de Webclass */
+     si tiene de los dos; si no, el promedio de todas sus notas del semestre. Es una estimación: la oficial es la del libro de clases */
   function promsSemestre(asig, sem) {
     const { grupos, cols } = datosLibro(asig, sem), w = pesoP() / 100;
     const pr = grupos.find((x) => x.g === "proceso"), po = grupos.find((x) => x.g === "producto");
@@ -2470,7 +2471,7 @@
           <button type="button" class="btn btn--suave btn--chico" data-a="libro-cerrar">Volver a las notas</button>
         </div>
         ${cols.length ? `<p class="in-ayuda in-libro__ayuda"><b>Enter</b> pasa al siguiente estudiante y <b>Shift+Enter</b> (o la flecha ↑) vuelve al anterior. También puedes tocar una fila. Si copias una nota a la vez, toca su título para marcar esa columna.</p>
-        ${anio ? '<p class="in-ayuda in-libro__opc">Son una estimación con las notas de la intranet: la nota oficial es la de Webclass.</p>' : `<label class="in-importar__check in-libro__opc"><input type="checkbox" data-a="libro-prom"${conProm ? " checked" : ""}> <span>Mostrar los promedios (estimación con estas notas: la nota oficial es la de Webclass)</span></label>`}
+        ${anio ? '<p class="in-ayuda in-libro__opc">Son una estimación con las notas de la intranet: la nota oficial es la del libro de clases.</p>' : `<label class="in-importar__check in-libro__opc"><input type="checkbox" data-a="libro-prom"${conProm ? " checked" : ""}> <span>Mostrar los promedios (estimación con estas notas: la nota oficial es la del libro de clases)</span></label>`}
         <div class="in-libro__barra"><p class="in-libro__actual" role="status" aria-live="polite">${textoLibroActual()}</p>${nav}</div>
         <div class="in-libro__marco"><table class="in-libro__tabla" data-n="${nCols}"><caption class="in-oculto">Notas de ${esc(L.asig)} de ${esc(cur.curso)} para pasar al libro</caption>
           <colgroup><col class="in-libro__c-num"><col class="in-libro__c-est">${'<col>'.repeat(nCols)}</colgroup>
@@ -2652,7 +2653,7 @@
       const val = (n, fin) => (typeof n === "number" ? `<td class="in-anio__nota${fin ? " in-anio__fin" : ""}${n < 4 ? " is-bajo" : ""}">${coma(n.toFixed(1))}</td>` : `<td class="in-anio__nota${fin ? " in-anio__fin" : ""} is-vacia">–</td>`);
       const media = (m, fin) => `<td class="in-anio__nota${fin ? " in-anio__fin" : ""}${m != null && m < 4 ? " is-bajo" : ""}">${m != null ? coma(m.toFixed(1)) : "–"}</td>`;
       const filas = A.filas.map((f) => `<tr><td class="in-anio__num">${f.i + 1}</td><th scope="row" class="in-anio__est">${esc(f.e.nombre)}</th>${val(f.s1)}${val(f.s2)}${typeof f.fin === "number" ? `<td class="in-anio__nota in-anio__fin${f.fin < 4 ? " is-bajo" : ""}">${coma(f.fin.toFixed(1))}${f.uno ? '<span class="in-anio__ast" title="Con un solo semestre">*</span>' : ""}</td>` : val("", true)}</tr>`).join("");
-      const cuerpo = `<p class="in-ayuda">Cada semestre: proceso ${pesoP()} % y producto ${100 - pesoP()} % (si tiene notas de los dos; si no, el promedio de sus notas). El final del año es el promedio de los dos semestres, como en Webclass. Es una estimación con las notas de la intranet: la nota oficial es la de Webclass.</p>
+      const cuerpo = `<p class="in-ayuda">Cada semestre: proceso ${pesoP()} % y producto ${100 - pesoP()} % (si tiene notas de los dos; si no, el promedio de sus notas). El final del año es el promedio de los dos semestres. Es una estimación con las notas de la intranet: la nota oficial es la del libro de clases.</p>
           <div class="in-anio__marco"><table class="in-anio__tabla"><caption class="in-oculto">Promedios del año de ${esc(asig)} de ${esc(cur.curso)}</caption>
             <thead><tr><th scope="col" class="in-anio__num">N°</th><th scope="col" class="in-anio__est">Estudiante</th><th scope="col">1er sem.</th><th scope="col">2do sem.</th><th scope="col" class="in-anio__fin">Final del año</th></tr></thead>
             <tbody>${filas}</tbody>

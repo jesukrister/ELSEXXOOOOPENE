@@ -1,4 +1,4 @@
-# Contrato de prestación de servicios: Intranet Docente
+# Contrato de prestación de servicios: Intranet Docente y App del colegio
 
 > **Borrador.** Revísalo con un abogado antes de firmarlo. Los textos entre [corchetes] se completan para cada colegio.
 
@@ -11,7 +11,7 @@ se acuerda lo siguiente.
 
 ## 1. Objeto
 
-1. El Proveedor da al Colegio acceso al servicio **Intranet Docente** (en adelante, «el Servicio»). Es una aplicación web para profesores que se usa desde el navegador del computador o del celular.
+1. El Proveedor da al Colegio acceso al servicio **Intranet Docente** y, si el plan la incluye, a la **App del colegio** (en adelante, juntos, «el Servicio»). La intranet es una aplicación web para profesores. La App es una aplicación web para apoderados, estudiantes y directivos. Ambas se usan desde el navegador del computador o del celular, sin descargar nada de una tienda de aplicaciones.
 2. El Servicio tiene los módulos que el Colegio contrate. Pueden ser:
    - notas;
    - estudiantes con apoyo;
@@ -20,16 +20,18 @@ se acuerda lo siguiente.
    - registro de entrevistas;
    - agenda de evaluaciones;
    - guardado automático;
-   - administración del colegio.
+   - administración del colegio;
+   - App del colegio (solo en el plan «Intranet + App»): los apoderados y, si el Colegio lo permite, los estudiantes ven las notas, la agenda del curso, los avisos del colegio y, si el Colegio lo activa, las anotaciones graves y gravísimas; reciben notificaciones en el celular. Los directivos ven un resumen de los cursos y publican avisos.
 3. El Servicio es una herramienta de apoyo. **No reemplaza el libro de clases oficial** ni los sistemas que exige el Ministerio de Educación. El Colegio sigue siendo responsable de registrar en ellos la información oficial.
 
 ## 2. Plan, precio y pago
 
-1. **Plan contratado:** [hasta 300 / 301 a 700 / más de 700] estudiantes.
+1. **Plan contratado:** [Intranet / Intranet + App], [hasta 300 / 301 a 700 / más de 700] estudiantes.
 2. **Precio mensual:** $[__] más IVA.
 3. **Implementación**, una sola vez: $[150.000] más IVA. Incluye:
    - configuración del colegio;
    - carga inicial de cursos, estudiantes y profesores con los archivos que entregue el Colegio;
+   - en el plan «Intranet + App», las hojas con los códigos de acceso de las familias, listas para imprimir por curso;
    - [2] horas de capacitación.
 4. **Facturación y pago:** el Proveedor factura cada mes, por adelantado. El Colegio paga dentro de [30] días desde que recibe la factura.
 5. **Si el plan cambia:** si la matrícula supera el tramo contratado, el plan se ajusta desde el mes siguiente, con aviso previo.
@@ -59,12 +61,13 @@ se acuerda lo siguiente.
 2. Entregar información correcta y contar con la base legal para tratar los datos de sus estudiantes, apoderados y funcionarios.
 3. Pedir a sus usuarios que cuiden sus contraseñas y avisar de inmediato al Proveedor si sospecha de un acceso indebido.
 4. Sacar del Servicio a los funcionarios que dejen el Colegio.
+5. En el plan «Intranet + App»: entregar a cada familia su código de acceso de forma personal (por ejemplo, en la reunión de apoderados), cambiar el código cuando una familia lo pierda o cuando un apoderado deje de serlo, y revisar antes de publicarlos que los avisos no incluyan datos personales de otros estudiantes.
 
 ## 6. Falta de pago y suspensión
 
 1. Si una factura lleva más de [30] días sin pagar, el Proveedor puede suspender el Servicio con [5] días hábiles de aviso.
 2. Durante la suspensión:
-   - Los profesores no pueden usar la intranet.
+   - Los profesores no pueden usar la intranet, y las familias y directivos no pueden usar la App.
    - La administración del Colegio sí puede entrar y **descargar el respaldo completo** de sus datos.
 3. El Servicio se reactiva dentro de un día hábil después del pago.
 

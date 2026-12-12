@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Intranet Docente: ficha</title>
+<title>Intranet Docente y App del colegio: ficha</title>
 <style>
   @page { size: A4; margin: 0; }
   :root { --azul: #22577a; --azul-osc: #163a52; --suave: #eef4f8; --tinta: #14202b; --gris: #55606b; --linea: #dfe5ea; --acento: #f2a541; }
@@ -42,10 +42,22 @@
   .seg { margin-top: 5mm; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 6mm; }
   .seg div { font-size: 11.2px; line-height: 1.45; color: var(--gris); }
   .seg b { color: var(--tinta); }
-  .contacto { margin-top: 5mm; background: var(--azul); color: #fff; border-radius: 12px; padding: 5mm 6mm; display: flex; justify-content: space-between; align-items: center; }
+  .contacto { margin-top: 4mm; background: var(--azul); color: #fff; border-radius: 12px; padding: 5mm 6mm; display: flex; justify-content: space-between; align-items: center; }
   .contacto b { font-size: 16px; }
   .contacto span { font-size: 12px; opacity: .9; }
   .cel { width: 100%; border-radius: 18px; border: 1px solid var(--linea); box-shadow: 0 10px 30px rgba(20, 32, 43, .14); }
+  .tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7mm; padding: 0 6mm; }
+  .tres figure { margin: 0; }
+  .tres img { width: 100%; height: 112mm; object-fit: cover; object-position: top; border-radius: 16px; border: 1px solid var(--linea); box-shadow: 0 10px 30px rgba(20, 32, 43, .14); display: block; }
+  .tres figcaption { font-size: 11px; color: var(--gris); text-align: center; margin-top: 2.5mm; }
+  .tabla-precios { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; font-size: 12px; }
+  .tabla-precios th, .tabla-precios td { padding: 3mm 3.5mm; text-align: center; border-bottom: 1px solid var(--linea); }
+  .tabla-precios tr:last-child td, .tabla-precios tr:last-child th { border-bottom: 0; }
+  .tabla-precios thead th { background: #f6f8fa; font-weight: 700; color: var(--gris); font-size: 11px; }
+  .tabla-precios tbody th { text-align: left; font-size: 12.5px; }
+  .tabla-precios tbody th small { display: block; font-weight: 400; color: var(--gris); font-size: 10.5px; margin-top: .5mm; }
+  .tabla-precios td strong { font-size: 18px; color: var(--azul-osc); letter-spacing: -.01em; }
+  .tabla-precios tr.dest th, .tabla-precios tr.dest td { background: var(--suave); }
 </style>
 </head>
 <body>
@@ -66,6 +78,26 @@
 </section>
 
 <section class="hoja">
+  <div class="marca"><i></i>APP DEL COLEGIO</div>
+  <h1>Las familias ven las notas <em>apenas el profesor las anota</em>.</h1>
+  <p class="bajada">Una app para apoderados, estudiantes y directivos, conectada a la intranet: los profesores no hacen nada distinto. No se descarga de ninguna tienda; se abre en el celular y queda en la pantalla de inicio con el logo del colegio.</p>
+  <div class="tres">
+    <figure><img src="img-app-inicio.png" alt="Inicio de la app para un apoderado"><figcaption>Lo nuevo de su estudiante</figcaption></figure>
+    <figure><img src="img-app-notas.png" alt="Notas de un estudiante con promedios"><figcaption>Notas y promedios del semestre</figcaption></figure>
+    <figure><img src="img-app-directivos.png" alt="Resumen de los cursos para directivos"><figcaption>Resumen para directivos</figcaption></figure>
+  </div>
+  <div class="grid">
+    <div class="tarj"><b>Notas al día</b><span>Cada nota que se anota en la intranet aparece en la app, con promedios de proceso y producto, por semestre y del año.</span></div>
+    <div class="tarj"><b>Avisos al celular</b><span>Notas nuevas, pruebas que vienen y avisos del colegio. La notificación nunca dice la nota.</span></div>
+    <div class="tarj"><b>Agenda del curso</b><span>Las pruebas y entregas que anotan los profesores, con recordatorio la tarde anterior.</span></div>
+    <div class="tarj"><b>Avisos del colegio</b><span>Dirección publica a todo el colegio o a algunos cursos; el profesor jefe, a su curso. Normal, importante o urgente.</span></div>
+    <div class="tarj"><b>Resumen para directivos</b><span>Promedio de cada curso, quiénes tienen asignaturas bajo 4,0 y faltas graves recientes, en el celular.</span></div>
+    <div class="tarj"><b>Entrar es simple</b><span>RUT del estudiante y un código impreso por familia. No pide correo ni teléfono. Cada familia ve solo a su estudiante.</span></div>
+  </div>
+  <div class="pie"><span>App del colegio</span><span>Imágenes con datos inventados</span></div>
+</section>
+
+<section class="hoja">
   <div class="dos">
     <div>
       <h2>Para el equipo directivo</h2>
@@ -82,19 +114,21 @@
 
   <h2 style="margin-top:6mm">Así se implementa</h2>
   <div class="pasos">
-    <div class="paso"><i>1</i><b>Instalación</b>Tu intranet propia, con el nombre, logo y color del colegio.</div>
-    <div class="paso"><i>2</i><b>Listas</b>Cargamos cursos, estudiantes y profesores desde tus Excel.</div>
+    <div class="paso"><i>1</i><b>Instalación</b>Tu intranet y tu app, con el nombre, logo y color del colegio.</div>
+    <div class="paso"><i>2</i><b>Listas</b>Cargamos tus Excel y dejamos listos los códigos de las familias.</div>
     <div class="paso"><i>3</i><b>Capacitación</b>Dos horas con el equipo. Es tan simple como el celular.</div>
     <div class="paso"><i>4</i><b>Acompañamiento</b>Soporte en días hábiles y mejoras incluidas.</div>
   </div>
 
   <h2>Precio mensual por colegio</h2>
-  <div class="precios">
-    <div class="precio"><small>Hasta 300 estudiantes</small><strong>$99.000</strong><small>+ IVA al mes</small></div>
-    <div class="precio dest"><small>De 301 a 700 estudiantes</small><strong>$149.000</strong><small>+ IVA al mes</small></div>
-    <div class="precio"><small>Más de 700 estudiantes</small><strong>$199.000</strong><small>+ IVA al mes</small></div>
-  </div>
-  <p class="nota">Implementación, una sola vez: $150.000 + IVA (configuración, carga de listas y 2 horas de capacitación). Contrato anual. Incluye actualizaciones, soporte y respaldos.</p>
+  <table class="tabla-precios">
+    <thead><tr><th></th><th>Hasta 300 estudiantes</th><th>De 301 a 700</th><th>Más de 700</th></tr></thead>
+    <tbody>
+      <tr><th>Intranet<small>Para profesores y la administración</small></th><td><strong>$99.000</strong></td><td><strong>$149.000</strong></td><td><strong>$199.000</strong></td></tr>
+      <tr class="dest"><th>Intranet + App<small>Además, la app para familias y directivos</small></th><td><strong>$139.000</strong></td><td><strong>$199.000</strong></td><td><strong>$259.000</strong></td></tr>
+    </tbody>
+  </table>
+  <p class="nota">Valores + IVA al mes. Implementación, una sola vez: $150.000 + IVA (configuración, carga de listas, códigos de las familias y 2 horas de capacitación). Contrato anual. Incluye actualizaciones, soporte y respaldos.</p>
 
   <div class="seg">
     <div><b>Datos separados.</b> Cada colegio tiene su propia base de datos.</div>
@@ -104,7 +138,7 @@
   </div>
 
   <div class="contacto"><div><b>¿Lo vemos en tu colegio?</b><br><span>Una demostración de 30 minutos, con datos inventados.</span></div><span>[correo] · [teléfono]</span></div>
-  <div class="pie"><span>Intranet Docente</span><span>Precios en pesos chilenos</span></div>
+  <div class="pie"><span>Intranet Docente · App del colegio</span><span>Precios en pesos chilenos</span></div>
 </section>
 </body>
 </html>

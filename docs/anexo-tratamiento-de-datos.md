@@ -2,7 +2,7 @@
 
 > **Borrador.** Se basa en la Ley N° 19.628 sobre protección de la vida privada, modificada por la Ley N° 21.719, que rige desde diciembre de 2026. Revísalo con un abogado. Los textos entre [corchetes] se completan.
 
-Este anexo es parte del contrato de prestación de servicios Intranet Docente entre [PROVEEDOR] (el «Encargado») y [SOSTENEDOR] / [COLEGIO] (el «Responsable»).
+Este anexo es parte del contrato de prestación de servicios Intranet Docente y App del colegio entre [PROVEEDOR] (el «Encargado») y [SOSTENEDOR] / [COLEGIO] (el «Responsable»).
 
 ## 1. Roles
 
@@ -13,14 +13,15 @@ Este anexo es parte del contrato de prestación de servicios Intranet Docente en
 
 | De quién | Qué datos |
 |---|---|
-| Funcionarios | Nombre, correo institucional, cursos y asignaturas, permiso de administración. La contraseña y el PIN se guardan solo como huella cifrada, nunca en texto. |
+| Funcionarios | Nombre, correo institucional, cursos y asignaturas, permiso de administración o de directivo. La contraseña y el PIN se guardan solo como huella cifrada, nunca en texto. Los avisos que publican en la App, con su nombre como autor. |
 | Estudiantes | RUT, nombre, curso, correo (opcional). |
 | | Notas y evaluaciones. |
 | | Tipo de apoyo (PIE, PACI, evaluación diferenciada u otro), asignaturas y medidas de apoyo. |
 | | Anotaciones de conducta según el reglamento del Colegio. |
 | | Registro de entrevistas con estudiantes y apoderados. |
 | | Orden de la sala y de la lista. |
-| Apoderados | Solo lo que el profesor anote en el registro de entrevistas, por ejemplo quién asistió y los acuerdos. |
+| Apoderados | Lo que el profesor anote en el registro de entrevistas, por ejemplo quién asistió y los acuerdos. |
+| Apoderados y estudiantes que usan la App (plan «Intranet + App») | El código de acceso de cada estudiante, guardado como huella y cifrado; cuándo entraron por última vez. Si activan las notificaciones, la dirección de notificaciones de su navegador (un identificador que entrega el navegador, sin nombre ni número de teléfono). No se piden ni se guardan nombres, correos ni teléfonos de los apoderados. |
 
 **Datos de niños, niñas y adolescentes.** Casi todos los datos son de menores de edad. Por eso las partes acuerdan cuidados especiales:
 
@@ -28,6 +29,8 @@ Este anexo es parte del contrato de prestación de servicios Intranet Docente en
 - El RUT de los estudiantes no llega al navegador de los profesores: se usan identificadores cifrados.
 - Solo la administración del Colegio ve el RUT.
 - Los correos de aviso de anotaciones no incluyen el RUT.
+- En la App, cada familia ve solo los datos de su estudiante. Las notificaciones al celular **no traen la nota ni datos sensibles**: dicen, por ejemplo, «Ana: Matemática (Prueba 2). Mírala en la app». El celular pide ese texto al servidor del Colegio; el servicio de notificaciones del navegador solo recibe un aviso vacío.
+- Las anotaciones que ve la familia muestran la falta según el reglamento, nunca el comentario que escribió el profesor.
 
 ## 3. Para qué se usan
 
@@ -38,7 +41,9 @@ Los datos se usan solo para prestar el Servicio:
 - organizar la sala;
 - registrar anotaciones y entrevistas;
 - avisar las faltas graves a las personas que el Colegio indique;
-- enviar códigos de acceso.
+- enviar códigos de acceso;
+- en la App, mostrar a cada familia las notas, la agenda, los avisos y (si el Colegio lo activa) las anotaciones de su estudiante, y avisarle al celular cuando hay algo nuevo;
+- dar a los directivos un resumen de notas por curso.
 
 El Proveedor **no** usa los datos para publicidad, para hacer perfiles ni para entrenar modelos, ni los vende o cede a terceros.
 
@@ -48,7 +53,8 @@ El Proveedor **no** usa los datos para publicidad, para hacer perfiles ni para e
 - **Conexión cifrada (HTTPS)** siempre.
 - **Contraseñas protegidas:** se guardan con PBKDF2 y sal propia. Después de varios intentos fallidos hay bloqueo, y el PIN se borra tras 5 intentos fallidos.
 - **Sesiones:** firmadas y con vencimiento.
-- **Acceso por cuenta:** cada profesor ve solo sus cursos. El profesor jefe ve su curso. Solo la administración ve todo.
+- **Acceso por cuenta:** cada profesor ve solo sus cursos. El profesor jefe ve su curso. Solo la administración ve todo. Cada familia ve solo a su estudiante.
+- **Códigos de la App:** 8 letras y números al azar por estudiante. Hay límite de intentos por conexión y por estudiante, con bloqueo temporal. Al cambiar un código, el anterior deja de servir y los celulares que entraron con él dejan de recibir avisos.
 - **Registro de cambios:** cada cambio de la administración queda anotado.
 - **Copias de seguridad:** una antes de cada cambio (4 meses), una completa cada noche (30 días) y la posibilidad de volver la base a un momento de los últimos 30 días.
 - **Datos fuera de repositorios:** no se guardan en repositorios de código ni en planillas personales del Proveedor.
@@ -62,6 +68,7 @@ El Colegio autoriza al Proveedor a usar estos proveedores de infraestructura:
 |---|---|---|
 | Cloudflare, Inc. | Servidor y base de datos del Servicio (Workers y D1) | Centros de datos fuera de Chile ([región elegida al instalar]) |
 | Google LLC | Envío de correos con códigos de acceso y avisos (Google Apps Script) | Fuera de Chile |
+| Servicios de notificaciones de los navegadores (Google, Apple, Mozilla, según el celular de cada familia) | Hacer llegar el aviso al celular (plan «Intranet + App»). Reciben solo un aviso vacío, sin texto ni datos personales. | Fuera de Chile |
 
 - El Proveedor avisa al Colegio con [30] días de anticipación si agrega o cambia un subencargado. El Colegio puede oponerse por motivos fundados.
 - **Transferencia internacional:** los datos se guardan en servidores fuera de Chile. El Proveedor usa proveedores que aplican cláusulas contractuales tipo y medidas de seguridad reconocidas internacionalmente, de forma que se cumplan las exigencias de la ley chilena para transferir datos al extranjero.

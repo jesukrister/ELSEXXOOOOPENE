@@ -16,6 +16,8 @@
 
 **Guardado automático en tu equipo.** Si el colegio lo activó, lo que escribes queda guardado en tu navegador hasta que lo guardas en la intranet. Así no se pierde si se corta la luz o internet. Si usas un computador compartido, cierra la sesión al terminar.
 
+**Avisos en la App del colegio.** Si el colegio tiene la App para familias, los avisos que publiques ahí llevan tu nombre o tu cargo, y las familias ven las notas que anotas en la intranet. A las familias les llega una notificación cuando hay notas nuevas, pero sin la nota.
+
 **Correos.**
 - Recibes correos solo para entrar (códigos de 6 números) y con la invitación inicial.
 - Si el colegio lo configuró, quienes reciben las faltas graves reciben también esos avisos.

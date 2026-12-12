@@ -19,6 +19,8 @@ export const DB = {
 // Los correos no salen: quedan en «correos» (el último código, en «codigo»)
 export const correos = [];
 export const estado = { codigo: null, correoFalla: false };
+// Notificaciones que «salieron» (a qué celular)
+export const empujes = [];
 const fetchReal = globalThis.fetch;
 globalThis.fetch = async (u, o = {}) => {
   u = String(u);
@@ -28,6 +30,11 @@ globalThis.fetch = async (u, o = {}) => {
     correos.push(b);
     if (b.codigo) estado.codigo = b.codigo;
     return new Response("ok");
+  }
+  // Servicio de notificaciones de prueba: «/vencido…» responde 410 (el celular ya no existe)
+  if (u.startsWith("https://push.prueba/")) {
+    empujes.push({ endpoint: u, auth: (o.headers || {}).Authorization || "" });
+    return new Response("", { status: u.includes("/vencido") ? 410 : 201 });
   }
   if (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(u)) return fetchReal(u, o);
   throw new Error("Las pruebas no salen a internet: " + u);

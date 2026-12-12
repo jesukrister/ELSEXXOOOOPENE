@@ -4,6 +4,7 @@
    - Colegio: nombre, logo, color, módulos, a quién avisar las faltas graves y cómo se calculan las notas.
    - Cursos: el orden de los cursos, sus asignaturas y su profesor/a jefe.
    - Estudiantes y Profesores: se cargan desde Excel (o uno por uno) y se invita a los profesores por correo.
+   - App: la app para familias y directivos (cuántos entraron, códigos de acceso por curso y hojas para imprimir).
    - Reglamento: las faltas (leves, graves y gravísimas) que salen como botones en «Anotaciones».
    - Respaldo: una copia de todo para guardar en el computador y el registro de cambios.
    Usa la misma sesión de la intranet (se entra allá). El RUT de los estudiantes solo se ve aquí.
@@ -20,11 +21,11 @@
   const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const fecha = (t) => { const d = new Date(t); return `${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`; };
   const fechaHora = (t) => { const d = new Date(t); return `${fecha(t)}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
+  const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["app", "App"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
   const G = { leve: "Leve", grave: "Grave", gravisima: "Gravísima" };
 
   let D = null, ocupado = false;
-  const st = { tab: "inicio", cursos: [], faltas: [], logo: undefined, estCurso: "", est: null, editEst: null, impEst: null, impProf: null, editProf: null, registro: null };
+  const st = { tab: "inicio", cursos: [], faltas: [], logo: undefined, estCurso: "", est: null, editEst: null, impEst: null, impProf: null, editProf: null, registro: null, app: null, appCurso: "", appCod: null, iconos: undefined };
 
   /* ---------- Servidor ---------- */
   async function pedir(ruta, cuerpo) {
@@ -84,9 +85,9 @@
     const act = t.querySelector("[aria-current]");
     if (act && t.scrollWidth > t.clientWidth) t.scrollLeft = act.offsetLeft - (t.clientWidth - act.offsetWidth) / 2;
     const c = $("admin");
-    ({ inicio: pintarInicio, colegio: pintarColegio, cursos: pintarCursos, estudiantes: pintarEstudiantes, profesores: pintarProfesores, reglamento: pintarReglamento, respaldo: pintarRespaldo }[st.tab] || pintarInicio)(c);
+    ({ inicio: pintarInicio, colegio: pintarColegio, cursos: pintarCursos, estudiantes: pintarEstudiantes, profesores: pintarProfesores, app: pintarApp, reglamento: pintarReglamento, respaldo: pintarRespaldo }[st.tab] || pintarInicio)(c);
   }
-  window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (TABS.some(([x]) => x === k)) { st.tab = k; msg(""); pintar(); window.scrollTo(0, 0); if (k === "respaldo" && !st.registro) cargarRegistro(); } });
+  window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (TABS.some(([x]) => x === k)) { st.tab = k; msg(""); pintar(); window.scrollTo(0, 0); if (k === "respaldo" && !st.registro) cargarRegistro(); if (k === "app") cargarApp(); } });
 
   /* ---------- Inicio ---------- */
   function pintarInicio(c) {
@@ -110,7 +111,7 @@
         ${sinJefe ? `<p class="in-ayuda">${plural(sinJefe, "curso no tiene", "cursos no tienen")} profesor/a jefe: asígnalo en «Cursos».</p>` : ""}
         ${D.correoListo ? "" : '<p class="insp__msg insp__msg--error">Falta activar el envío de correos: sin eso los profesores no reciben el código para entrar la primera vez. Avísale a quien instaló la intranet.</p>'}</section>
       <section class="tarjeta ad-sec"><h2>Atajos</h2><div class="in-fila-botones">
-        <a class="btn btn--suave" href="../intranet/">Abrir la intranet</a>${D.colegio.modulos.notas ? '<a class="btn btn--suave" href="../intranet/?panel">Notas de todos los cursos</a>' : ""}</div></section>`;
+        <a class="btn btn--suave" href="../intranet/">Abrir la intranet</a>${D.colegio.modulos.app ? '<a class="btn btn--suave" href="../app/">Abrir la app</a>' : ""}${D.colegio.modulos.notas ? '<a class="btn btn--suave" href="../intranet/?panel">Notas de todos los cursos</a>' : ""}</div></section>`;
   }
 
   /* ---------- Colegio ---------- */
@@ -128,7 +129,10 @@
             ${logo ? '<button type="button" class="btn-texto" data-a="logo-quitar">Quitar</button>' : ""}</div><span class="ad-bajo">PNG o JPG, idealmente cuadrado.</span></div>
         </div></section>
         <section class="tarjeta ad-sec"><h2>Módulos de la intranet</h2><p class="in-ayuda">Lo que no marques no aparece en la intranet de los profesores.</p>
-          <div class="ad-modulos">${Object.entries(D.modulos).map(([k, n]) => `<label class="casilla"><input type="checkbox" name="mod" value="${k}"${C.modulos[k] ? " checked" : ""}><span>${esc(n)}</span></label>`).join("")}</div></section>
+          <div class="ad-modulos">${Object.entries(D.modulos).filter(([k]) => !esApp(k)).map(casillaModulo).join("")}</div></section>
+        <section class="tarjeta ad-sec"><h2>App para familias y directivos</h2>
+          <p class="in-ayuda">${D.planApp ? "Las familias entran con el RUT del estudiante y un código que imprimes en la pestaña «App». Ven las notas que anotan los profesores (si «Notas» está encendido), la agenda del curso y los avisos; las anotaciones, solo si las marcas aquí." : "Tu plan no incluye la app para familias. Si la quieren, pídesela a quien les instaló la intranet."}</p>
+          <div class="ad-modulos">${Object.entries(D.modulos).filter(([k]) => esApp(k)).map(casillaModulo).join("")}</div></section>
         <section class="tarjeta ad-sec"><h2>Anotaciones: a quién avisar</h2><div class="ad-grid">
           <label class="campo">Cargo que recibe las faltas graves<input type="text" name="encargado" maxlength="60" value="${esc(C.encargado)}" placeholder="Ej.: Inspectoría General"></label>
           <label class="campo">Nombre del reglamento<input type="text" name="reglamento" maxlength="100" value="${esc(C.reglamento)}"></label>
@@ -143,6 +147,27 @@
     $("adColegioForm").addEventListener("submit", (e) => { e.preventDefault(); guardarColegio(); });
     $("adLogoArchivo").addEventListener("change", (e) => leerLogo(e.target.files && e.target.files[0]));
   }
+  const esApp = (k) => (D.modulosApp || []).includes(k);
+  function casillaModulo([k, n]) {
+    const fuera = esApp(k) && !D.planApp;
+    return `<label class="casilla"><input type="checkbox" name="mod" value="${k}"${D.colegio.modulos[k] && !fuera ? " checked" : ""}${fuera ? " disabled" : ""}><span>${esc(n)}${fuera ? ' <span class="ad-bajo">(no incluido en tu plan)</span>' : ""}</span></label>`;
+  }
+  // Íconos de la app (los que se ven en la pantalla del celular): el logo centrado sobre fondo blanco
+  function iconosDe(img) {
+    const hacer = (tam, k) => {
+      const cv = document.createElement("canvas"); cv.width = cv.height = tam;
+      const x = cv.getContext("2d"), lado = tam * k, f = Math.min(lado / img.width, lado / img.height), w = img.width * f, h = img.height * f;
+      x.fillStyle = "#fff"; x.fillRect(0, 0, tam, tam);
+      x.imageSmoothingQuality = "high"; x.drawImage(img, (tam - w) / 2, (tam - h) / 2, w, h);
+      return cv.toDataURL("image/png");
+    };
+    for (const k of [0.62, 0.5]) {
+      const i = { i180: hacer(180, k + 0.1), i192: hacer(192, k), i512: hacer(512, k) };
+      if (Object.values(i).every((v) => v.length < 590000)) return i;
+    }
+    return null;
+  }
+  const imagenDe = (src) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
   function leerLogo(f) {
     if (!f) return;
     const img = new Image(), url = URL.createObjectURL(f);
@@ -153,7 +178,7 @@
       let d = cv.toDataURL("image/png");
       if (d.length > 250000) d = cv.toDataURL("image/jpeg", 0.88);
       URL.revokeObjectURL(url);
-      st.logo = d; leerFormColegio(); pintar();
+      st.logo = d; st.iconos = iconosDe(img); leerFormColegio(); pintar();
       msg("Logo listo. Toca «Guardar los datos del colegio».", "ok");
     };
     img.onerror = () => { URL.revokeObjectURL(url); msg("No pude abrir esa imagen. Usa un PNG o JPG."); };
@@ -180,7 +205,12 @@
     const malos = String(x.colegio.avisar).split(/[\s,;]+/).filter(Boolean).filter((c) => !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c));
     if (malos.length) { msg("Revisa estos correos: " + malos.join(", ")); return; }
     trabajar(async () => {
+      // El ícono de la app sale del logo (si el logo se subió antes de tener la app, se hace ahora)
+      const logo = st.logo !== undefined ? st.logo : D.colegio.logo;
+      if (logo && st.iconos === undefined && !D.iconos) { const im = await imagenDe(logo); st.iconos = im ? iconosDe(im) : null; }
+      if (logo && st.iconos) x.iconos = st.iconos;
       await pedir("/colegio/guardar", x);
+      st.iconos = undefined;
       await cargar(true); pintar(); msg("Listo: se guardaron los datos del colegio.", "ok");
     });
   }
@@ -312,13 +342,13 @@
       <section class="tarjeta ad-sec"><div class="in-fila-botones"><button type="button" class="btn" data-a="prof-nuevo">+ Agregar profesor/a</button>
           ${sinEntrar.length && D.correoListo ? `<button type="button" class="btn btn--suave" data-a="prof-invitar-todos">Invitar a los que no han entrado (${sinEntrar.length})</button>` : ""}</div>
         <div class="ad-marco" style="margin-top:1rem"><table class="ad-tabla ad-tabla--cartas"><thead><tr><th>Nombre</th><th>Cursos y asignaturas</th><th>Estado</th><th><span class="in-oculto">Acciones</span></th></tr></thead><tbody>
-          ${P.map((p) => `<tr><td data-l="Nombre"><strong>${esc(p.nombre || "(sin nombre)")}</strong><br><span class="ad-bajo">${esc(p.correo)}</span>${p.admin ? '<br><span class="ad-chip ad-chip--admin">Administración</span>' : ""}</td>
+          ${P.map((p) => `<tr><td data-l="Nombre"><strong>${esc(p.nombre || "(sin nombre)")}</strong><br><span class="ad-bajo">${esc(p.correo)}</span>${p.admin ? '<br><span class="ad-chip ad-chip--admin">Administración</span>' : p.directivo ? '<br><span class="ad-chip ad-chip--admin">Directivo</span>' : ""}</td>
             <td data-l="Cursos y asignaturas">${asigTxt(p).map((t) => `<span class="ad-chip">${esc(t)}</span>`).join("") || '<span class="ad-bajo">Sin cursos</span>'}</td>
             <td data-l="Estado">${estado(p)}</td>
             <td class="ad-acc"><button type="button" class="btn-texto" data-a="prof-editar" data-c="${esc(p.correo)}">Cambiar</button>${!p.activo && D.correoListo ? `<button type="button" class="btn-texto" data-a="prof-invitar" data-c="${esc(p.correo)}">Invitar</button>` : ""}${p.correo !== D.yo ? `<button type="button" class="btn-texto" data-a="prof-sacar" data-c="${esc(p.correo)}">Sacar</button>` : ""}</td></tr>`).join("")}
         </tbody></table></div></section>
       <section class="tarjeta ad-sec"><h2>Cargar desde Excel</h2>
-        <p class="in-ayuda">Una fila por profesor y curso, con los títulos <b>Correo</b>, <b>Nombre</b>, <b>Curso</b> y <b>Asignaturas</b> (separadas por coma; vacía = todas las del curso). Si alguien hace clases en tres cursos, va en tres filas. Lo que traiga el archivo reemplaza los cursos de esos profesores.</p>
+        <p class="in-ayuda">Una fila por profesor y curso, con los títulos <b>Correo</b>, <b>Nombre</b>, <b>Curso</b> y <b>Asignaturas</b> (separadas por coma; vacía = todas las del curso). Opcional: <b>Administración</b> y <b>Directivo</b> (escribe «sí»). Si alguien hace clases en tres cursos, va en tres filas. Lo que traiga el archivo reemplaza los cursos de esos profesores.</p>
         <div class="ad-subir"><label class="btn in-archivo">Elegir archivo<input type="file" id="adProfArchivo" accept=".xlsx,.xls,.ods,.csv,.txt" hidden></label>
           <button type="button" class="btn-texto" data-a="prof-ejemplo">Descargar planilla de ejemplo</button></div>
         ${I ? `<div class="tarjeta ad-sec" style="margin-top:1rem;background:#fbfcfd"><strong>${plural(I.buenas, "profesor listo", "profesores listos")}.</strong>
@@ -335,6 +365,7 @@
       <div class="ad-grid"><label class="campo">Correo<input type="email" id="adProfCorreo" value="${esc(E.correo)}"${E.nuevo ? "" : " readonly"}></label>
         <label class="campo">Nombre<input type="text" id="adProfNombre" value="${esc(E.nombre)}"></label></div>
       <label class="casilla"><input type="checkbox" id="adProfAdmin"${E.admin ? " checked" : ""}${E.correo === D.yo ? " disabled" : ""}><span>Administración: puede entrar aquí y ver las notas de todos los cursos (por ejemplo, Dirección o UTP)</span></label>
+      ${D.planApp ? `<label class="casilla"><input type="checkbox" id="adProfDirectivo"${E.directivo || E.admin ? " checked" : ""}${E.admin ? " disabled" : ""}><span>Directivo: en la app ve el resumen de todos los cursos y publica avisos a todo el colegio${E.admin ? " (con Administración ya lo tiene)" : ""}</span></label>` : ""}
       <h3>Cursos y asignaturas</h3><p class="in-ayuda">Marca sus cursos. Si no marcas asignaturas en un curso, puede anotar notas en todas las de ese curso.</p>
       ${cursos.map((cu) => { const on = E.cursos.includes(cu), mias = E.asignaturas[cu] || [];
         return `<div class="ad-curso-prof"><label class="casilla"><input type="checkbox" data-pc="${esc(cu)}"${on ? " checked" : ""}><span>${esc(cu)}</span></label>
@@ -344,14 +375,14 @@
   function leerEditProf() {
     const E = st.editProf;
     if (!E || !$("adProfForm")) return E;
-    E.correo = $("adProfCorreo").value.trim(); E.nombre = $("adProfNombre").value.trim(); E.admin = $("adProfAdmin").checked;
+    E.correo = $("adProfCorreo").value.trim(); E.nombre = $("adProfNombre").value.trim(); E.admin = $("adProfAdmin").checked; if ($("adProfDirectivo")) E.directivo = $("adProfDirectivo").checked;
     E.cursos = [...document.querySelectorAll("[data-pc]")].filter((x) => x.checked).map((x) => x.dataset.pc);
     const a = {};
     document.querySelectorAll("[data-pa]").forEach((x) => { if (x.checked) (a[x.dataset.pa] = a[x.dataset.pa] || []).push(x.value); });
     E.asignaturas = a;
     return E;
   }
-  const REGLAS_PROF = { correo: /^(correo|email|e-mail|mail|correo electronico|correo institucional)/, nombre: /^(nombre|nombre completo|profesor|profesora|docente)/, curso: /^(curso|cursos)$/, asig: /^(asignaturas?|ramos?|subsectores?)$/, admin: /^(administracion|admin)$/ };
+  const REGLAS_PROF = { correo: /^(correo|email|e-mail|mail|correo electronico|correo institucional)/, nombre: /^(nombre|nombre completo|profesor|profesora|docente)/, curso: /^(curso|cursos)$/, asig: /^(asignaturas?|ramos?|subsectores?)$/, admin: /^(administracion|admin)$/, directivo: /^(directivo|directiva|equipo directivo)$/ };
   function importarProf(f) {
     if (!f) return;
     trabajar(async () => {
@@ -364,6 +395,7 @@
         const p = porCorreo.get(correo) || { fila: i + k + 2, correo, nombre: "", cursos: [], asignaturas: {} };
         if (col.nombre !== undefined && r[col.nombre]) p.nombre = r[col.nombre];
         if (col.admin !== undefined && r[col.admin]) p.admin = /^(s|si|sí|x|1|true)$/i.test(r[col.admin]);
+        if (col.directivo !== undefined && r[col.directivo]) p.directivo = /^(s|si|sí|x|1|true)$/i.test(r[col.directivo]);
         const cu = col.curso !== undefined ? String(r[col.curso] || "").replace(/\s+/g, " ").trim() : "";
         if (cu) {
           if (!p.cursos.includes(cu)) p.cursos.push(cu);
@@ -378,6 +410,82 @@
       st.impProf = { ...j, lista, cursosNuevos: [...nuevos] }; pintar();
     });
   }
+
+  /* ---------- App para familias ---------- */
+  const urlApp = () => new URL("../app/", location.href).href;
+  // «Apellido Apellido, Nombres» → «Nombres Apellido Apellido»
+  const nombreLeible = (n) => { const c = String(n || "").split(","); return c.length === 2 ? `${c[1].trim()} ${c[0].trim()}` : String(n || ""); };
+  async function cargarApp() {
+    if (!D || !D.planApp || !D.colegio.modulos.app) return;
+    try { st.app = await pedir("/colegio/app"); } catch (e) { if (e && e.salir) { pintarSinSesion(); return; } st.app = { error: (e && e.message) || "No se pudo cargar." }; }
+    if (st.tab === "app") pintar();
+  }
+  function pintarApp(c) {
+    const A = st.app, mo = D.colegio.modulos;
+    if (!D.planApp) {
+      c.innerHTML = `<h1 class="in-h1">App para familias</h1><section class="tarjeta ad-sec"><p><strong>Tu plan no incluye la app para familias, estudiantes y directivos.</strong></p>
+        <p class="in-ayuda">Con la app, los apoderados ven las notas apenas el profesor las anota, la agenda de pruebas y los avisos del colegio, y les llega una notificación al celular. Los directivos ven un resumen de cada curso. Si la quieren, pídesela a quien les instaló la intranet.</p></section>`;
+      return;
+    }
+    if (!mo.app) {
+      c.innerHTML = `<h1 class="in-h1">App para familias</h1><section class="tarjeta ad-sec"><p><strong>La app está apagada.</strong></p>
+        <p class="in-ayuda">Al encenderla, las familias pueden entrar con el RUT del estudiante y un código que imprimes aquí. Ven las notas, la agenda del curso y los avisos. Los profesores no tienen que hacer nada distinto: lo que anotan en la intranet aparece en la app.</p>
+        <button type="button" class="btn" data-a="app-encender">Encender la app</button></section>`;
+      return;
+    }
+    if (!A) { c.innerHTML = '<h1 class="in-h1">App para familias</h1><p class="vacio">Cargando…</p>'; return; }
+    if (A.error) { c.innerHTML = `<h1 class="in-h1">App para familias</h1><section class="tarjeta ad-sec"><p>${esc(A.error)}</p><button type="button" class="btn btn--suave" data-a="app-recargar">Intentar de nuevo</button></section>`; return; }
+    const conEst = A.modulos.appEstudiantes, suma = (k) => A.cursos.reduce((n, x) => n + (x[k] || 0), 0);
+    const C = st.appCod && st.appCod.curso === st.appCurso ? st.appCod : null, E = A.envio;
+    c.innerHTML = `<h1 class="in-h1">App para familias</h1>
+      <section class="tarjeta ad-sec"><div class="ad-estado">
+          <div><strong>${suma("apoderados")}</strong>apoderados entraron</div>
+          ${conEst ? `<div><strong>${suma("estudiantesApp")}</strong>estudiantes entraron</div>` : ""}
+          <div><strong>${A.celulares}</strong>celulares con avisos</div>
+          <div><strong>${A.avisos}</strong>avisos publicados este año</div></div>
+        <p class="in-ayuda" style="margin-top:.8rem">Dirección de la app: <a href="../app/" target="_blank" rel="noopener"><strong>${esc(urlApp())}</strong></a> <button type="button" class="btn-texto" data-a="app-copiar">Copiar</button></p>
+        ${E && E.ultimo ? `<p class="ad-bajo">Último envío de notificaciones: ${esc(fechaHora(E.ultimo))}${E.ok ? ` (${plural(E.ok, "enviada", "enviadas")})` : ""}${E.error ? ". Hubo un error: " + esc(E.error) : ""}.</p>` : ""}
+        ${mo.notas && !mo.appNotas ? '<p class="ad-bajo">Las notas no se ven en la app (lo cambias en «Colegio»).</p>' : ""}</section>
+      ${C ? htmlCodigos(C) : ""}
+      <section class="tarjeta ad-sec"><h2>Códigos por curso</h2>
+        <p class="in-ayuda">Abre un curso para ver sus códigos e imprimir las hojas: los códigos que faltan se crean solos. Entrégalas en la reunión de apoderados; cada familia recibe la suya. Si alguien pierde su hoja, toca «Cambiar» junto a su código: el anterior deja de servir.</p>
+        <div class="ad-marco"><table class="ad-tabla ad-tabla--cartas ad-tabla--app"><thead><tr><th>Curso</th><th class="ad-num">Estudiantes</th><th class="ad-num">Apoderados<br>que entraron</th>${conEst ? '<th class="ad-num">Estudiantes<br>que entraron</th>' : ""}<th class="ad-num">Celulares<br>con avisos</th><th><span class="in-oculto">Acciones</span></th></tr></thead><tbody>
+          ${A.cursos.map((x) => `<tr><td data-l="Curso"><strong>${esc(x.curso)}</strong></td><td data-l="Estudiantes" class="ad-num">${x.estudiantes}</td>
+            <td data-l="Apoderados que entraron" class="ad-num">${x.apoderados}${x.estudiantes ? ` <span class="ad-bajo">(${Math.round((100 * x.apoderados) / x.estudiantes)} %)</span>` : ""}</td>
+            ${conEst ? `<td data-l="Estudiantes que entraron" class="ad-num">${x.estudiantesApp}</td>` : ""}<td data-l="Celulares con avisos" class="ad-num">${x.avisos}</td>
+            <td class="ad-acc">${x.estudiantes ? `<button type="button" class="btn btn--suave btn--chico" data-a="app-curso" data-c="${esc(x.curso)}">${x.codigos ? "Códigos y hojas" : "Crear códigos"}</button>` : '<span class="ad-bajo">Sin estudiantes</span>'}</td></tr>`).join("") || `<tr><td colspan="${conEst ? 6 : 5}" class="vacio">Aún no hay estudiantes. Súbelos en «Estudiantes».</td></tr>`}
+        </tbody></table></div></section>`;
+  }
+  function htmlCodigos(C) {
+    const celda = (e, rol) => { const x = e[rol]; if (!x) return '<span class="ad-bajo">—</span>';
+      return `<code class="ad-codigo">${esc(x.codigo)}</code><br>${x.entro ? `<span class="ad-chip ad-chip--si">Entró el ${esc(fecha(x.entro))}</span>` : '<span class="ad-bajo">Aún no entra</span>'}
+        <button type="button" class="btn-texto" data-a="app-cambiar" data-r="${esc(e.rut)}" data-rol="${rol}">Cambiar</button>`; };
+    const conEst = C.roles.includes("est");
+    return `<section class="tarjeta ad-sec" id="adAppCodigos"><h2>${esc(C.curso)}: códigos de acceso</h2>
+      ${C.nuevos ? `<p class="insp__msg insp__msg--ok">Se ${C.nuevos === 1 ? "creó 1 código nuevo" : `crearon ${C.nuevos} códigos nuevos`}.</p>` : ""}
+      <p class="in-ayuda">Cada código es personal: con el RUT del estudiante deja ver sus notas. No los publiques ni los envíes a un grupo.</p>
+      <div class="in-fila-botones"><button type="button" class="btn" data-a="app-imprimir">Imprimir las hojas del curso</button><button type="button" class="btn btn--suave" data-a="app-csv">Descargar la lista</button><button type="button" class="btn-texto" data-a="app-cerrar">Cerrar</button></div>
+      <div class="ad-marco" style="margin-top:1rem"><table class="ad-tabla ad-tabla--cartas"><thead><tr><th class="ad-num">N°</th><th>Estudiante</th><th>Apoderado/a</th>${conEst ? "<th>Estudiante</th>" : ""}<th><span class="in-oculto">Acciones</span></th></tr></thead><tbody>
+        ${C.estudiantes.map((e, i) => `<tr><td data-l="N°" class="ad-num">${i + 1}</td><td data-l="Estudiante">${esc(e.nombre)}</td><td data-l="Código del apoderado/a">${celda(e, "apo")}</td>${conEst ? `<td data-l="Código del estudiante">${celda(e, "est")}</td>` : ""}
+          <td class="ad-acc"><button type="button" class="btn-texto" data-a="app-imprimir-uno" data-r="${esc(e.rut)}">Imprimir su hoja</button></td></tr>`).join("")}
+      </tbody></table></div></section>`;
+  }
+  // Hojas para entregar a las familias: se imprimen en A4, dos por fila, con línea para recortar
+  function imprimirHojas(lista) {
+    const C = st.appCod, url = urlApp(), logo = D.colegio.logo, nombre = D.colegio.nombre || "";
+    const hoja = (e, rol) => `<div class="ad-hoja">
+        <div class="ad-hoja__cab">${logo ? `<img src="${esc(logo)}" alt="">` : ""}<div><strong>${esc(nombre)}</strong><span>App del colegio</span></div></div>
+        <p class="ad-hoja__para">${rol === "apo" ? "Para el apoderado/a de" : "Para"} <strong>${esc(nombreLeible(e.nombre))}</strong>${rol === "est" ? " (estudiante)" : ""} · ${esc(C.curso)}</p>
+        <div class="ad-hoja__codigo"><span>Tu código</span><strong>${esc(e[rol].codigo)}</strong></div>
+        <ol><li>En el celular, abre <strong>${esc(url)}</strong></li><li>Escribe el RUT del estudiante y este código.</li>
+          <li>Toca «Activar avisos» para que te lleguen las notas nuevas, las pruebas y los avisos. En iPhone, primero toca Compartir › «Agregar a inicio» y abre la app desde ese ícono.</li></ol>
+        <p class="ad-hoja__pie">El código es personal: no lo compartas. Si lo pierdes, pide uno nuevo en el colegio.</p></div>`;
+    let caja = $("adImprimir");
+    if (!caja) { caja = document.createElement("div"); caja.id = "adImprimir"; document.body.append(caja); }
+    caja.innerHTML = lista.map((e) => C.roles.filter((r) => e[r]).map((r) => hoja(e, r)).join("")).join("");
+    window.print();
+  }
+  window.addEventListener("afterprint", () => { const caja = $("adImprimir"); if (caja) caja.innerHTML = ""; });
 
   /* ---------- Reglamento ---------- */
   function pintarReglamento(c) {
@@ -427,7 +535,7 @@
     const b = e.target.closest && e.target.closest("[data-a]");
     if (!b || b.tagName === "SELECT" || ocupado) return;
     const a = b.dataset.a, i = +b.dataset.i;
-    if (a === "logo-quitar") { leerFormColegio(); st.logo = ""; D.colegio.logo = ""; pintar(); return; }
+    if (a === "logo-quitar") { leerFormColegio(); st.logo = ""; st.iconos = undefined; D.colegio.logo = ""; pintar(); return; }
     // Cursos
     if (a.startsWith("cur-")) leerCursos();
     if (a === "cur-subir" && i > 0) { const l = st.cursos; [l[i - 1], l[i]] = [l[i], l[i - 1]]; pintar(); return; }
@@ -475,7 +583,7 @@
     if (a === "prof-guardar") {
       const E = leerEditProf();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(E.correo)) { msg("Revisa el correo."); return; }
-      trabajar(async () => { await pedir("/colegio/profesores/guardar", { profesor: { correo: E.correo, nombre: E.nombre, cursos: E.cursos, asignaturas: E.asignaturas, admin: E.admin } });
+      trabajar(async () => { await pedir("/colegio/profesores/guardar", { profesor: { correo: E.correo, nombre: E.nombre, cursos: E.cursos, asignaturas: E.asignaturas, admin: E.admin, directivo: !!E.directivo } });
         st.editProf = null; await cargar(true); pintar(); msg(`Listo: se guardó ${E.nombre || E.correo}.${E.nuevo && D.correoListo ? " Puedes invitarle desde la lista." : ""}`, "ok"); });
       return;
     }
@@ -495,6 +603,46 @@
     if (a === "prof-cancelar-imp") { st.impProf = null; pintar(); return; }
     if (a === "prof-guardar-imp") {
       trabajar(async () => { const j = await pedir("/colegio/profesores/importar", { profesores: st.impProf.lista, guardar: true }); st.impProf = null; await cargar(true); pintar(); msg(`Listo: ${plural(j.guardados, "profesor guardado", "profesores guardados")}.`, "ok"); });
+      return;
+    }
+    // App
+    if (a === "app-encender") {
+      trabajar(async () => { await pedir("/colegio/guardar", { colegio: { modulos: { ...D.colegio.modulos, app: true } } }); await cargar(true); st.app = null; pintar(); await cargarApp(); msg("Listo: la app está encendida. Ahora abre un curso para imprimir los códigos.", "ok"); });
+      return;
+    }
+    if (a === "app-recargar") { st.app = null; pintar(); cargarApp(); return; }
+    if (a === "app-copiar") {
+      const u = urlApp();
+      (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => msg("Copié la dirección de la app.", "ok"), () => msg("Copia esta dirección: " + u, "ok"));
+      return;
+    }
+    if (a === "app-curso") {
+      const curso = b.dataset.c;
+      trabajar(async () => {
+        st.appCod = await pedir("/colegio/app/codigos", { curso }); st.appCurso = curso;
+        if (st.appCod.nuevos) st.app = await pedir("/colegio/app");
+        pintar(); const s2 = $("adAppCodigos"); if (s2) s2.scrollIntoView({ block: "start" });
+      });
+      return;
+    }
+    if (a === "app-cerrar") { st.appCod = null; st.appCurso = ""; pintar(); return; }
+    if (a === "app-imprimir") { imprimirHojas(st.appCod.estudiantes); return; }
+    if (a === "app-imprimir-uno") { const e2 = st.appCod.estudiantes.find((x) => x.rut === b.dataset.r); if (e2) imprimirHojas([e2]); return; }
+    if (a === "app-csv") {
+      const C = st.appCod, conEst = C.roles.includes("est");
+      const filas = C.estudiantes.map((e, k) => [k + 1, e.nombre, e.rut, e.apo ? e.apo.codigo : "", ...(conEst ? [e.est ? e.est.codigo : ""] : [])].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"));
+      descargar(`codigos-app-${norm(C.curso).replace(/[^a-z0-9]+/g, "-")}.csv`, "﻿" + ["N°;Estudiante;RUT;Código apoderado/a" + (conEst ? ";Código estudiante" : ""), ...filas].join("\n") + "\n");
+      msg("Se descargó la lista. Tiene los códigos de acceso: guárdala en un lugar seguro y no la compartas.", "ok");
+      return;
+    }
+    if (a === "app-cambiar") {
+      const C = st.appCod, e2 = C.estudiantes.find((x) => x.rut === b.dataset.r), rol = b.dataset.rol;
+      if (!e2 || !confirm(`¿Cambiar el código ${rol === "apo" ? "del apoderado/a" : "de la cuenta de estudiante"} de ${nombreLeible(e2.nombre)}? El código anterior deja de servir y quien entró con él tendrá que entrar de nuevo.`)) return;
+      trabajar(async () => {
+        const j = await pedir("/colegio/app/codigo", { rut: e2.rut, rol });
+        e2[rol] = { codigo: j.codigo, entro: 0 }; pintar();
+        msg(`Nuevo código para ${nombreLeible(e2.nombre)}: ${j.codigo}. Toca «Imprimir su hoja» para entregárselo.`, "ok");
+      });
       return;
     }
     // Reglamento
@@ -535,5 +683,6 @@
     }
     pintar();
     if (st.tab === "respaldo") cargarRegistro();
+    if (st.tab === "app") cargarApp();
   })();
 })();

@@ -10,11 +10,11 @@ prueba("el correo está configurado", j.correo === true, j);
 [s, j] = await api("/config");
 prueba("/config trae el nombre del colegio", j.nombre === "Colegio Ejemplo", j);
 prueba("/config no trae datos personales", !JSON.stringify(j).includes("@"), j);
-prueba("todos los módulos parten activos", Object.values(j.modulos).every(Boolean), j.modulos);
+prueba("todos los módulos parten activos, menos las anotaciones en la app", Object.entries(j.modulos).every(([k, v]) => v === (k !== "appAnotaciones")), j.modulos);
 const html = await w.fetch(new Request(ORIGEN + "/intranet/"), env);
 prueba("la intranet se sirve desde publico/", html.status === 200 && (await html.text()).includes("intranet.js"));
 const raiz = await w.fetch(new Request(ORIGEN + "/"), env);
-prueba("la raíz lleva a la intranet", [200, 301, 302, 307].includes(raiz.status));
+prueba("la raíz muestra la portada (app e intranet)", raiz.status === 200 && /app\/[\s\S]*intranet\//.test(await raiz.text()));
 
 console.log("Seguridad básica");
 [s] = await api("/colegio/datos", { sesion: "x" }, { origen: "https://otro-sitio.test" });

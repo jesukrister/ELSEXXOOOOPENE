@@ -1,23 +1,34 @@
-// Instala la intranet para un colegio nuevo: crea su base de datos, publica el servidor y deja lista la primera
-// cuenta de administración. Necesita haber entrado a Cloudflare (npx wrangler login) o CLOUDFLARE_API_TOKEN.
+// Instala un colegio nuevo (intranet, administración y, en el plan completo, la app para familias y directivos):
+// crea su base de datos, publica el servidor y deja lista la primera cuenta de administración.
+// Necesita haber entrado a Cloudflare (npx wrangler login) o CLOUDFLARE_API_TOKEN.
 //
-//   node scripts/nuevo-colegio.mjs --slug colegio-ejemplo --nombre "Colegio Ejemplo" --admin direccion@colegioejemplo.cl
-//   Opcional: --dominio intranet.colegioejemplo.cl  (el dominio tiene que estar en tu cuenta de Cloudflare)
+//   node scripts/nuevo-colegio.mjs --nombre "Colegio Ejemplo" --admin direccion@colegioejemplo.cl
+//   Opcional: --slug colegio-ejemplo  (si no, sale del nombre)
+//             --color "#2d6a4f"  (color principal; el colegio lo puede cambiar después)
+//             --app no  (solo la intranet, sin la app para familias; por defecto la incluye)
+//             --plan "hasta 300 estudiantes"  (texto libre para tu registro)
+//             --dominio intranet.colegioejemplo.cl  (el dominio tiene que estar en tu cuenta de Cloudflare)
 //             --correo-url URL --correo-clave CLAVE (si el colegio usa su propio script de correo; si no, el compartido)
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { argumentos, slugValido, correoValido, dominioValido, fichaDe, guardarFicha, escribirConfig, wrangler, secretosLocales, revisarEstado, urlDe, versionCodigo } from "./comun.mjs";
+import { argumentos, slugValido, slugDe, colorValido, correoValido, dominioValido, fichaDe, guardarFicha, escribirConfig, wrangler, secretosLocales, revisarEstado, urlDe, versionCodigo, conApp } from "./comun.mjs";
 
 const a = argumentos();
-const slug = String(a.slug || process.env.SLUG || "").trim().toLowerCase();
 const nombre = String(a.nombre || process.env.NOMBRE || "").trim();
+const slug = String(a.slug || process.env.SLUG || "").trim().toLowerCase() || slugDe(nombre);
+const color = String(a.color || process.env.COLOR || "").trim();
+// «no», «Solo intranet»… = sin la app; vacío, «sí» o «Intranet + App…» = con la app
+const textoApp = String(a.app === undefined ? process.env.APP || "" : a.app).trim().toLowerCase();
+const app = !/^(no|false|0|solo)/.test(textoApp);
+const plan = String(a.plan || process.env.PLAN_TEXTO || "").trim();
 const admin = String(a.admin || process.env.ADMIN || "").trim().toLowerCase();
 const dominio = String(a.dominio || process.env.DOMINIO || "").trim().toLowerCase();
 const fallar = (m) => { console.error("\n✗ " + m + "\n"); process.exit(1); };
 
-if (!slugValido(slug)) fallar("Falta --slug: un nombre corto con minúsculas, números y guiones (ej.: colegio-los-andes).");
 if (!nombre) fallar("Falta --nombre con el nombre del colegio entre comillas.");
+if (!slugValido(slug)) fallar("El --slug debe ser un nombre corto con minúsculas, números y guiones (ej.: colegio-los-andes).");
+if (color && !colorValido(color)) fallar("El --color debe ser como #2d6a4f.");
 if (!correoValido(admin)) fallar("Falta --admin con el correo de quien administrará la intranet en el colegio.");
 if (!dominioValido(dominio)) fallar("El --dominio no es válido (ej.: intranet.colegioejemplo.cl).");
 const sec = secretosLocales();
@@ -42,7 +53,8 @@ if (!id) {
 if (!id) fallar("Se creó la base pero no encontré su identificador. Revisa en Cloudflare › D1.");
 console.log("   Base: " + base + " (" + id + ")");
 
-ficha = { slug, nombre, dominio, database_id: id, estado: "activo", alta: new Date().toISOString().slice(0, 10), ...(ficha && ficha.plan ? { plan: ficha.plan } : {}) };
+ficha = { slug, nombre, dominio, database_id: id, estado: "activo", app, ...(color ? { color: color.toLowerCase() } : {}),
+  ...(plan || (ficha && ficha.plan) ? { plan: plan || ficha.plan } : {}), alta: new Date().toISOString().slice(0, 10) };
 guardarFicha(ficha);
 
 console.log("\n2/4 Publicando la intranet");
@@ -65,11 +77,24 @@ console.log(e.ok ? `   Listo: versión ${e.version}, correo ${e.correo ? "activo
   : `   Aún no responde (${e.error}). Con un dominio propio puede tardar unos minutos en activarse.`);
 if (e.ok && e.version !== versionCodigo()) console.log("   Ojo: la versión publicada no es la de este código.");
 
+const base2 = urlDe(ficha) || "(revisa la dirección en Cloudflare › Workers)";
 console.log(`
-✓ ${nombre} instalado.
-   Intranet:        ${urlDe(ficha) || "(revisa la dirección en Cloudflare › Workers)"}/intranet/
-   Administración:  ${urlDe(ficha) || "…"}/admin/
+✓ ${nombre} instalado${conApp(ficha) ? " (intranet + app para familias)" : " (solo intranet)"}.
+   Intranet:        ${base2}/intranet/
+   Administración:  ${base2}/admin/${conApp(ficha) ? `
+   App familias:    ${base2}/app/` : ""}
    Primera cuenta:  ${admin} (entra con «Primera vez u olvidé mi contraseña»: le llega un código al correo)
 
    No olvides subir colegios/${slug}.json a GitHub para que las actualizaciones lleguen a este colegio.
 `);
+// En GitHub Actions: el resumen del trabajo y el slug para guardar la ficha
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `slug=${slug}\n`);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+  `## ✓ ${nombre} quedó instalado`, "",
+  "| | Dirección |", "|---|---|",
+  `| Intranet docente | ${base2}/intranet/ |`, `| Administración del colegio | ${base2}/admin/ |`,
+  ...(conApp(ficha) ? [`| App para familias y directivos | ${base2}/app/ |`] : []), "",
+  `**Primera cuenta:** ${admin}. Entra a la intranet con «Primera vez u olvidé mi contraseña»: le llega un código al correo.`, "",
+  `Plan: ${conApp(ficha) ? "intranet + app" : "solo intranet"}${ficha.plan ? " · " + ficha.plan : ""}. Ficha: \`colegios/${slug}.json\`.`,
+  e.ok ? `Revisión: versión ${e.version}, correo ${e.correo ? "activo" : "**sin configurar**"}.` : `Revisión: aún no responde (${e.error}). Con un dominio propio puede tardar unos minutos.`, "",
+].join("\n"));

@@ -7,17 +7,24 @@
      GET  /config                 nombre, color, logo, cursos y asignaturas, módulos (lo lee la intranet al abrir)
      GET  /logo                   el logo del colegio (si se subió)
      GET  /estado                 versión y si la base está lista (para revisar una instalación)
+     GET  /app/manifest.webmanifest  la app de las familias con el nombre, el color y el ícono del colegio
+     GET  /icono/192.png ...      el ícono de la app (sale del logo; si no hay, uno genérico)
+     GET  /push/clave             la llave pública para las notificaciones
+     POST /push/mensajes          lo que muestra la notificación que llegó a un celular
      POST /curso/...              lo que usan los profesores (entrar, intranet, notas, anotaciones, entrevistas, agenda)
+     POST /familia/...            la app de las familias y los estudiantes (entran con el RUT y su código)
+     POST /direccion/...          la app para directivos y profesores jefe (resumen de los cursos y avisos)
      POST /colegio/...            administración del colegio (solo cuentas con «Administración»)
      POST /panel/evaluaciones...  «Notas de todos los cursos» (solo cuentas con «Administración»)
    Secretos (wrangler secret put): CORREO_URL y CORREO_CLAVE (script de correo), ADMIN_CORREO (primera cuenta
    de administración, se crea sola la primera vez).
-   Variables (las escribe scripts/comun.mjs desde colegios/<colegio>.json): COLEGIO_NOMBRE y SUSPENDIDO ("1" = solo
-   se puede entrar y descargar el respaldo).
+   Variables (las escribe scripts/comun.mjs desde colegios/<colegio>.json): COLEGIO_NOMBRE, COLEGIO_COLOR, PLAN
+   ("intranet" = sin la app de las familias), MODULOS_APAGADOS (los que parten apagados) y SUSPENDIDO ("1" = solo se
+   puede entrar y descargar el respaldo).
    ========================================================== */
 
 // Versión de este código (se ve en /estado)
-const VERSION = "2026-12-11-v1";
+const VERSION = "2026-12-12-v2";
 // Nombre del producto (aparece en los correos y en la intranet)
 const PRODUCTO = "Intranet Docente";
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -487,7 +494,8 @@ async function guardarAntes(db, tabla, clave, curso, accion, fila, correo) {
 }
 const PARTES_FIJAS = [
   ["apoyos", "SELECT * FROM apoyos"], ["salas", "SELECT * FROM salas"], ["orden_lista", "SELECT * FROM orden_lista"], ["jefaturas", "SELECT * FROM jefaturas"], ["anotaciones", "SELECT * FROM anotaciones"],
-  ["fechas", "SELECT * FROM fechas_curso"], ["profesores", "SELECT correo, nombre, cursos, asignaturas FROM profesores"], ["entrevistas", "SELECT * FROM entrevistas"],
+  ["fechas", "SELECT * FROM fechas_curso"], ["profesores", "SELECT correo, nombre, cursos, asignaturas, admin, directivo FROM profesores"], ["entrevistas", "SELECT * FROM entrevistas"],
+  ["avisos", "SELECT * FROM avisos"],
 ];
 async function respaldoDiario(db, cuando) {
   const t = new Date(cuando || Date.now());
@@ -536,11 +544,11 @@ async function anotacionesProfe(db, env, q, ruta, d) {
   const datos = async (extra) => {
     const filas = (await db.prepare("SELECT id, rut, gravedad, codigo, asignatura, autor, autor_nombre, t, avisos, falta FROM anotaciones WHERE anio = ? AND curso = ? ORDER BY t DESC").bind(anio, curso).all()).results;
     const hoy = hoyChile(), diaDe = (t) => new Intl.DateTimeFormat("sv", { timeZone: "America/Santiago" }).format(new Date(t));
-    return { anio, curso, jefe: soyJefe, faltas, avisoApo: false, encargado: col.encargado, reglamento: col.reglamento, conAviso: col.avisar.length > 0,
+    return { anio, curso, jefe: soyJefe, faltas, avisoApo: !!(col.modulos.app && col.modulos.appAnotaciones), encargado: col.encargado, reglamento: col.reglamento, conAviso: col.avisar.length > 0,
       estudiantes: est.map((e) => ({ id: ids.get(e.rut), nombre: e.nombre || "", corto: e.corto, apo: false })),
       anotaciones: filas.filter((a) => ids.has(a.rut)).map((a) => { const av = a.avisos ? JSON.parse(a.avisos) : {}, f = a.falta ? JSON.parse(a.falta) : {};
         return { id: a.id, est: ids.get(a.rut), g: a.gravedad, c: a.codigo, corto: f.corto || "", asig: a.asignatura || "", autor: a.autor_nombre || a.autor, mio: a.autor === p.correo, t: a.t,
-          insp: av.insp || 0, apo: "", borrable: a.autor === p.correo && a.gravedad === "leve" && diaDe(a.t) === hoy && !q.soporte }; }), ...(extra || {}) };
+          insp: av.insp || 0, apo: av.apo || 0, borrable: a.autor === p.correo && a.gravedad === "leve" && diaDe(a.t) === hoy && !q.soporte }; }), ...(extra || {}) };
   };
   if (ruta === "/curso/anotaciones") return datos();
   if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
@@ -579,7 +587,13 @@ async function anotacionesProfe(db, env, q, ruta, d) {
     if (env.CORREO_URL && env.CORREO_CLAVE) for (const c of col.avisar.slice(0, 6)) if (await llamarCorreo(db, env, { tipo: "mensaje", para: c, asunto: asunto.slice(0, 150), cuerpo, responder: p.correo, colegio: col.nombre })) n++;
     avisos.insp = n;
     if (!col.avisar.length) avisos.sinInsp = true;
-    await db.prepare("UPDATE anotaciones SET avisos = ? WHERE id = ?").bind(JSON.stringify({ insp: n }), r.id).run();
+    // Con «Anotaciones en la app»: aviso al celular del apoderado (sin lo que escribió el profesor)
+    if (col.modulos.app && col.modulos.appAnotaciones) {
+      const eps = await endpointsDe(db, [e.rut], true);
+      if (eps.length) await encolarMensajes(db, eps.map((ep) => [ep, `${GRAVEDAD_ANOT[falta.g]}: ${primerNombre(e.nombre)}`, `${falta.corto}${asig ? ` (${asig})` : ""}. Más detalles en la app del colegio.`]), "/app/#anotaciones");
+      avisos.apo = eps.length;
+    }
+    await db.prepare("UPDATE anotaciones SET avisos = ? WHERE id = ?").bind(JSON.stringify({ insp: n, ...(avisos.apo ? { apo: avisos.apo } : {}) }), r.id).run();
   }
   return datos({ nueva: r.id, avisos });
 }
@@ -692,7 +706,10 @@ async function evaluacionesProfe(db, q, ruta, d) {
     const leer = async () => (await db.prepare("SELECT * FROM evaluaciones WHERE anio = ? AND curso = ? ORDER BY COALESCE(fecha, '') DESC, t DESC").bind(anio, curso).all()).results;
     const filas = await leer();
     const vistas = filas.filter((e) => soyJefe || puede(e.asignatura));
-    return { anio, curso, tipos: TIPOS_EVALUACION, asignaturas: mias, jefe: soyJefe, pesoProceso: AJUSTES.pesoProceso, segundoSemestre: AJUSTES.segundoSemestre, avisos: false,
+    // Con la app de las familias: cuántos estudiantes con nota aún no saben de ella (las nuevas se avisan solas)
+    const avisos = (await notasFamilia(db)) && !q.soporte;
+    const sinAvisar = (e) => { const ya = new Set(e.avisados ? JSON.parse(e.avisados) : []), n = JSON.parse(e.notas || "{}"); return Object.keys(n).filter((r) => n[r] && ids.has(r) && !ya.has(r)).length; };
+    return { anio, curso, tipos: TIPOS_EVALUACION, asignaturas: mias, jefe: soyJefe, pesoProceso: AJUSTES.pesoProceso, segundoSemestre: AJUSTES.segundoSemestre, avisos,
       evaluaciones: vistas.map((e) => {
         const n = JSON.parse(e.notas || "{}"), notas = {};
         for (const [rut, v] of Object.entries(n)) if (ids.has(rut)) notas[ids.get(rut)] = v;
@@ -700,7 +717,7 @@ async function evaluacionesProfe(db, q, ruta, d) {
         const pa = e.partes ? JSON.parse(e.partes) : null, partes = pa ? {} : null;
         if (pa) for (const [rut, v] of Object.entries(pa)) if (ids.has(rut)) partes[ids.get(rut)] = v;
         return { id: e.id, asignatura: e.asignatura, tipo: e.tipo, titulo: e.titulo, fecha: e.fecha || "", grupo: GRUPOS_EVALUACION.includes(e.grupo) ? e.grupo : "", semestre: semestreDe(e), creada: +e.creada || e.t, notas, partes, por: e.por_nombre || "", t: e.t, puede: puede(e.asignatura) && !q.soporte,
-        };
+          ...(avisos && puede(e.asignatura) ? { sinAvisar: sinAvisar(e) } : {}) };
       }) };
   }
   if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
@@ -724,13 +741,28 @@ async function evaluacionesProfe(db, q, ruta, d) {
       .bind(x.id, anio, curso, x.asignatura, x.tipo, x.titulo, x.fecha || "", x.notas || "{}", autorDe(ahora || x), p.nombre || p.correo, Date.now(), x.partes || null, x.grupo || null, x.semestre || null, x.creada || x.t || null).run();
     return { ok: true, id: x.id };
   }
+  // Avisar a las familias las notas que ya estaban anotadas antes de encender la app (las nuevas se avisan solas al guardar)
+  if (ruta === "/curso/evaluaciones/avisar") {
+    if (!(await notasFamilia(db))) return { error: "Las notas en la app de las familias no están activas.", estado: 403 };
+    const pedidas = (Array.isArray(d.ids) ? d.ids : []).map(String).slice(0, 60);
+    let estudiantes = 0, evs = 0;
+    for (const id of pedidas) {
+      const e = await db.prepare("SELECT id, asignatura, notas, avisados FROM evaluaciones WHERE id = ? AND anio = ? AND curso = ?").bind(id, anio, curso).first();
+      if (!e || !puede(e.asignatura)) continue;
+      const n = JSON.parse(e.notas || "{}");
+      for (const r of Object.keys(n)) if (!ids.has(r)) delete n[r];
+      const k = await encolarAvisosEval(db, e.id, n, e.avisados);
+      if (k) { evs++; estudiantes += k; }
+    }
+    return { ok: true, evaluaciones: evs, avisos: estudiantes, conApp: (await endpointsDe(db, est)).length > 0 };
+  }
   const previa = d.id ? await db.prepare("SELECT * FROM evaluaciones WHERE id = ? AND anio = ? AND curso = ?").bind(String(d.id), anio, curso).first() : null;
   if (d.id && !previa) return { error: "Esa evaluación ya no existe. Actualiza la página.", estado: 404 };
   if (previa && !puede(previa.asignatura)) return { error: "Esa evaluación es de una asignatura que no haces en este curso.", estado: 403 };
   if (ruta === "/curso/evaluaciones/borrar") {
     if (!previa) return { error: "Falta la evaluación.", estado: 400 };
     await guardarAntes(db, "evaluaciones", previa.id, curso, "borrar", previa, p.correo || "panel");
-    await db.prepare("DELETE FROM evaluaciones WHERE id = ?").bind(previa.id).run();
+    await db.batch([db.prepare("DELETE FROM evaluaciones WHERE id = ?").bind(previa.id), db.prepare("DELETE FROM avisos_eval WHERE ev = ?").bind(previa.id)]);
     return { ok: true };
   }
   // Cambiar solo el nombre (por ejemplo, «Columna 1» de un Excel → «Prueba de fracciones»)
@@ -784,11 +816,13 @@ async function evaluacionesProfe(db, q, ruta, d) {
     // «creada» no cambia al editar: ordena las del mismo día como se crearon
     await db.prepare("INSERT INTO evaluaciones (id, anio, curso, asignatura, tipo, titulo, fecha, notas, partes, correo, por_nombre, t, grupo, semestre, creada) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?12, ?9, ?10, ?11, ?13, ?14, ?15) ON CONFLICT(id) DO UPDATE SET asignatura = ?4, tipo = ?5, titulo = ?6, fecha = ?7, notas = ?8, partes = ?12, correo = ?9, por_nombre = ?10, t = ?11, grupo = ?13, semestre = ?14, creada = COALESCE(creada, ?15)")
       .bind(id, anio, curso, asignatura, tipo, titulo, fecha, JSON.stringify(notas), autorDe(previa), p.nombre || p.correo, t, partes ? JSON.stringify(partes) : null, grupo || null, semestre, previa ? previa.creada || previa.t : t).run();
-    return { ok: true, id, t, conNota: Object.keys(notas).filter((r) => ids.has(r)).length, avisos: 0 };
+    // Con la app de las familias: a quien tenga nota nueva le llega un aviso en unos minutos (sin la nota)
+    const avisos = (await notasFamilia(db)) ? await encolarAvisosEval(db, id, Object.fromEntries(Object.entries(notas).filter(([r]) => ids.has(r))), previa ? previa.avisados : null) : 0;
+    return { ok: true, id, t, conNota: Object.keys(notas).filter((r) => ids.has(r)).length, avisos };
   }
   return { error: "No encontrado", estado: 404 };
 }
-const RUTAS_EVALUACIONES = ["/curso/evaluaciones", "/curso/evaluaciones/guardar", "/curso/evaluaciones/borrar", "/curso/evaluaciones/versiones", "/curso/evaluaciones/recuperar", "/curso/evaluaciones/nombre"];
+const RUTAS_EVALUACIONES = ["/curso/evaluaciones", "/curso/evaluaciones/guardar", "/curso/evaluaciones/borrar", "/curso/evaluaciones/versiones", "/curso/evaluaciones/recuperar", "/curso/evaluaciones/nombre", "/curso/evaluaciones/avisar"];
 async function evaluacionesPanel(db, ruta, d) {
   const anio = await anioLista(db), cursos = await cursosIntranet(db);
   if (ruta === "/panel/evaluaciones") {
@@ -878,7 +912,23 @@ async function preparar(db, env) {
     db.prepare("CREATE TABLE IF NOT EXISTS respaldo_diario (dia TEXT NOT NULL, parte TEXT NOT NULL, datos TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (dia, parte))"),
     db.prepare("CREATE TABLE IF NOT EXISTS pines (equipo TEXT PRIMARY KEY, correo TEXT NOT NULL, hash TEXT NOT NULL, sal TEXT NOT NULL, version INTEGER, fallos INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS registro_admin (id INTEGER PRIMARY KEY AUTOINCREMENT, correo TEXT NOT NULL, accion TEXT NOT NULL, detalle TEXT, t INTEGER NOT NULL)"),
+    // App de las familias: códigos de acceso, celulares con notificaciones, mensajes por enviar y avisos del colegio
+    db.prepare("CREATE TABLE IF NOT EXISTS accesos_app (rut TEXT NOT NULL, rol TEXT NOT NULL, hash TEXT NOT NULL, cifrado TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, creado INTEGER NOT NULL, ultimo INTEGER, PRIMARY KEY (rut, rol))"),
+    db.prepare("CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, t INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS subs_est (endpoint TEXT NOT NULL, rut TEXT NOT NULL, rol TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (endpoint, rut))"),
+    db.prepare("CREATE INDEX IF NOT EXISTS subs_est_rut ON subs_est (rut)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS notif (id INTEGER PRIMARY KEY AUTOINCREMENT, endpoint TEXT NOT NULL, titulo TEXT, cuerpo TEXT, url TEXT, t INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS notif_endpoint ON notif (endpoint)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS cola_push (endpoint TEXT PRIMARY KEY, t INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS avisos_eval (rut TEXT NOT NULL, ev TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (rut, ev))"),
+    db.prepare("CREATE TABLE IF NOT EXISTS avisos (id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT NOT NULL, texto TEXT, nivel TEXT NOT NULL, cursos TEXT NOT NULL DEFAULT '[]', firma TEXT, hasta TEXT, notificar INTEGER NOT NULL DEFAULT 1, celulares INTEGER, autor TEXT NOT NULL, autor_nombre TEXT, t INTEGER NOT NULL, creado INTEGER NOT NULL)"),
   ]);
+  // Columnas que se agregaron después de la primera versión (una sola vez por base de datos)
+  const esquema = (await leerEstado(db, "esquema")) || 1;
+  if (esquema < 2) {
+    for (const sql of ["ALTER TABLE profesores ADD COLUMN directivo INTEGER NOT NULL DEFAULT 0", "ALTER TABLE evaluaciones ADD COLUMN avisados TEXT"]) await db.prepare(sql).run().catch(() => null);
+    await guardarEstado(db, "esquema", 2);
+  }
   // Primera cuenta de administración: la que se anotó al instalar (secreto ADMIN_CORREO). Si ya hay una, no se toca.
   const primera = normalizarCorreo(env && env.ADMIN_CORREO);
   if (primera && !(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first())) {
@@ -894,19 +944,32 @@ const guardarEstado = (db, k, v) => db.prepare("INSERT INTO estado (k, v) VALUES
 const MODULOS = {
   notas: "Notas", libro: "Pasar al libro de clases", notasAnio: "Notas de todo el año", ordenLista: "Orden de la lista",
   anotaciones: "Anotaciones", entrevistas: "Registro de entrevistas", agenda: "Agenda de pruebas y entregas", borradores: "Guardado automático en el equipo",
+  app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app",
+  direccion: "Resumen para directivos",
 };
+// Los de la app (no vienen en el plan «intranet»)
+const MODULOS_APP = ["app", "appNotas", "appEstudiantes", "appAnotaciones", "direccion"];
+// Al instalar, todo parte encendido menos las anotaciones en la app: el colegio decide si las familias las ven
+const MODULOS_APAGADOS = ["appAnotaciones"];
+// Las variables de este colegio (las pone cada llamada; las usan los datos del colegio)
+let ENV = {};
+const conApp = (env) => String((env || ENV).PLAN || "").trim().toLowerCase() !== "intranet";
 // Asignaturas que se usan en un curso que aún no tiene las suyas anotadas
 const ASIGNATURAS_BASE = ["Lenguaje y Comunicación", "Matemática", "Historia, Geografía y Ciencias Sociales", "Ciencias Naturales", "Inglés", "Artes Visuales", "Música", "Educación Física y Salud", "Tecnología", "Orientación", "Religión"];
-const COLEGIO_BASE = { nombre: "", corto: "", color: "#22577a", logo: "", cursos: [], modulos: Object.fromEntries(Object.keys(MODULOS).map((k) => [k, true])),
+const COLEGIO_BASE = { nombre: "", corto: "", color: "#22577a", logo: "", cursos: [], modulos: Object.fromEntries(Object.keys(MODULOS).map((k) => [k, !MODULOS_APAGADOS.includes(k)])),
   encargado: "Convivencia Escolar", avisar: [], reglamento: "Reglamento Interno de Convivencia Escolar" };
 const LOGO_MAX = 200 * 1024;
 function limpiarColegio(x, env) {
   x = x && typeof x === "object" ? x : {};
+  env = env || ENV || {};
   const corto = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
   const out = { ...COLEGIO_BASE, modulos: { ...COLEGIO_BASE.modulos } };
-  out.nombre = corto(x.nombre, 90) || corto(env && env.COLEGIO_NOMBRE, 90) || "Mi colegio";
+  out.nombre = corto(x.nombre, 90) || corto(env.COLEGIO_NOMBRE, 90) || "Mi colegio";
   out.corto = corto(x.corto, 40);
+  if (/^#[0-9a-f]{6}$/i.test(String(env.COLEGIO_COLOR || ""))) out.color = String(env.COLEGIO_COLOR).toLowerCase();
   if (/^#[0-9a-f]{6}$/i.test(String(x.color || ""))) out.color = String(x.color).toLowerCase();
+  // Antes de que el colegio guarde sus módulos: los que el instalador dejó apagados
+  if (!x.modulos) String(env.MODULOS_APAGADOS || "").split(/[\s,;]+/).forEach((k) => { if (k in MODULOS) out.modulos[k] = false; });
   // Logo: PNG, JPG o WebP chico (nunca SVG: podría traer código)
   if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(x.logo || "")) && String(x.logo).length <= LOGO_MAX * 1.4) out.logo = String(x.logo);
   const vistos = new Set();
@@ -915,6 +978,7 @@ function limpiarColegio(x, env) {
     asignaturas: [...new Set((Array.isArray(c && c.asignaturas) ? c.asignaturas : []).map((a) => corto(a, 80)).filter(Boolean))].slice(0, 40),
   })).filter((c) => c.nombre && !vistos.has(c.nombre) && vistos.add(c.nombre)).slice(0, 120);
   for (const k of Object.keys(MODULOS)) if (x.modulos && typeof x.modulos[k] === "boolean") out.modulos[k] = x.modulos[k];
+  if (!conApp(env)) MODULOS_APP.forEach((k) => { out.modulos[k] = false; });
   out.encargado = corto(x.encargado, 60) || COLEGIO_BASE.encargado;
   out.reglamento = corto(x.reglamento, 100) || COLEGIO_BASE.reglamento;
   out.avisar = [...new Set((Array.isArray(x.avisar) ? x.avisar : String(x.avisar || "").split(/[\s,;]+/)).map(normalizarCorreo).filter(Boolean))].slice(0, 6);
@@ -978,8 +1042,8 @@ async function leerFaltas(db) {
 /* ---------- Profesores: entrar, crear contraseña ---------- */
 async function quienDe(db, d) {
   if (d.r !== "p") return null;
-  const p = await db.prepare("SELECT correo, nombre, cursos, version, hash, asignaturas, admin FROM profesores WHERE correo = ?").bind(d.id).first();
-  return p && p.version === d.v ? { rol: "profe", profe: { correo: p.correo, nombre: p.nombre, cursos: JSON.parse(p.cursos || "[]"), asignaturas: asignaturasDe(p.asignaturas), conClave: !!p.hash, admin: !!p.admin } } : null;
+  const p = await db.prepare("SELECT correo, nombre, cursos, version, hash, asignaturas, admin, directivo FROM profesores WHERE correo = ?").bind(d.id).first();
+  return p && p.version === d.v ? { rol: "profe", profe: { correo: p.correo, nombre: p.nombre, cursos: JSON.parse(p.cursos || "[]"), asignaturas: asignaturasDe(p.asignaturas), conClave: !!p.hash, admin: !!p.admin, directivo: !!p.directivo } } : null;
 }
 async function buscarCuenta(db, id) {
   const correo = normalizarCorreo(id);
@@ -1024,7 +1088,8 @@ async function fechasProfe(db, q, ruta, d) {
       await guardarAntes(db, "fechas_curso", id, ant.curso, "cambiar", ant, p.correo);
       await db.prepare("UPDATE fechas_curso SET curso = ?, fecha = ?, fin = ?, hora = ?, titulo = ?, tipo = ?, descripcion = ?, autor = ?, asignatura = ?, correo = COALESCE(correo, ?) WHERE id = ?")
         .bind(f.curso, f.fecha, f.fin, f.hora, f.titulo, f.tipo, f.descripcion, autor, f.asignatura, p.correo, id).run();
-      return { ok: true, id };
+      const cambio = ant.fecha !== f.fecha || ant.hora !== f.hora || ant.titulo !== f.titulo;
+      return { ok: true, id, ...(cambio ? await avisarFecha(db, f, true, [f.curso]) : {}) };
     }
     const pedidos = Array.isArray((d.fecha || {}).cursos) ? [...new Set(d.fecha.cursos.map(String))] : [];
     const cursos = VARIOS_CURSOS.includes(f.tipo) && pedidos.length > 1 ? pedidos : [f.curso];
@@ -1036,7 +1101,7 @@ async function fechasProfe(db, q, ruta, d) {
     const filas = await db.batch(cursos.map((c) => db.prepare("INSERT INTO fechas_curso (curso, fecha, fin, hora, titulo, tipo, descripcion, autor, creado, asignatura, correo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
       .bind(c, f.fecha, f.fin, f.hora, f.titulo, f.tipo, f.descripcion, autor, creado, f.asignatura, p.correo)));
     const ids = filas.map((x) => ((x.results || [])[0] || {}).id).filter(Boolean);
-    return { ok: true, id: ids[0], ids, cursos };
+    return { ok: true, id: ids[0], ids, cursos, ...(await avisarFecha(db, f, false, cursos)) };
   }
   if (ruta === "/curso/fecha/borrar") {
     const ant = await db.prepare("SELECT * FROM fechas_curso WHERE id = ?").bind(+d.id || 0).first();
@@ -1064,7 +1129,7 @@ async function rutaCurso(db, env, req, url) {
   const mod = (MODULO_DE_RUTA.find(([r]) => url.pathname === r || url.pathname.startsWith(r + "/") || (r === "/curso/fecha" && url.pathname === "/curso/fechas")) || [])[1];
   if (mod && !(await moduloActivo(db, mod))) return { error: "Esta parte no está activa en tu colegio.", estado: 403, apagada: true };
   const p = url.pathname;
-  if (p === "/curso/yo") return { rol: "profe", nombre: q.profe.nombre, cursos: q.profe.cursos, asignaturas: q.profe.asignaturas, conClave: q.profe.conClave, admin: q.profe.admin };
+  if (p === "/curso/yo") return { rol: "profe", nombre: q.profe.nombre, cursos: q.profe.cursos, asignaturas: q.profe.asignaturas, conClave: q.profe.conClave, admin: q.profe.admin, directivo: q.profe.directivo };
   if (p === "/curso/clave") {
     const clave = String(d.clave || "");
     if (clave.length < 8 || clave.length > 100) return { error: "La contraseña debe tener al menos 8 caracteres.", estado: 400 };
@@ -1099,12 +1164,13 @@ async function adminColegio(db, env, req, url) {
   if (ruta === "/colegio/datos") {
     const col = await cargarColegio(db, env, true), aj = await cargarAjustes(db, true);
     const est = (await db.prepare("SELECT curso, COUNT(*) AS n FROM estudiantes GROUP BY curso").all()).results;
-    const profes = (await db.prepare("SELECT correo, nombre, cursos, asignaturas, admin, hash IS NOT NULL AS activo, invitado FROM profesores ORDER BY nombre").all()).results
-      .map((x) => ({ correo: x.correo, nombre: x.nombre || "", cursos: JSON.parse(x.cursos || "[]"), asignaturas: asignaturasDe(x.asignaturas), admin: !!x.admin, activo: !!x.activo, invitado: x.invitado || 0 }));
+    const profes = (await db.prepare("SELECT correo, nombre, cursos, asignaturas, admin, directivo, hash IS NOT NULL AS activo, invitado FROM profesores ORDER BY nombre").all()).results
+      .map((x) => ({ correo: x.correo, nombre: x.nombre || "", cursos: JSON.parse(x.cursos || "[]"), asignaturas: asignaturasDe(x.asignaturas), admin: !!x.admin, directivo: !!x.directivo, activo: !!x.activo, invitado: x.invitado || 0 }));
     const jefes = await jefesDe(db, anio);
     const cat = await catalogoPruebas(db);
     return { anio, yo, version: VERSION, colegio: col, ajustes: { pesoProceso: aj.pesoProceso, segundoSemestre: aj.segundoSemestre }, faltas: await leerFaltas(db), faltasPropias: Array.isArray(await leerEstado(db, "faltas")),
-      modulos: MODULOS, asignaturasBase: ASIGNATURAS_BASE, correoListo: !!(env.CORREO_URL && env.CORREO_CLAVE),
+      modulos: MODULOS, modulosApp: MODULOS_APP, planApp: conApp(env), asignaturasBase: ASIGNATURAS_BASE, correoListo: !!(env.CORREO_URL && env.CORREO_CLAVE),
+      iconos: !!(await leerEstado(db, "iconos")),
       cursos: cat.map((c) => ({ curso: c.curso, estudiantes: (est.find((e) => e.curso === c.curso) || {}).n || 0, asignaturas: c.asignaturas.map((a) => a.nombre), jefe: jefes.has(c.curso) ? jefes.get(c.curso).correo : "" })),
       profesores: profes,
       respaldo: await leerEstado(db, "respaldo_diario") };
@@ -1114,6 +1180,13 @@ async function adminColegio(db, env, req, url) {
     const nuevo = limpiarColegio({ ...actual, ...(d.colegio && typeof d.colegio === "object" ? d.colegio : {}) }, env);
     if (d.colegio && d.colegio.logo === "") nuevo.logo = "";
     await guardarEstado(db, "colegio", nuevo);
+    // Íconos de la app (los hace el navegador con el logo): se borran si se quita el logo
+    if (!nuevo.logo) await db.prepare("DELETE FROM estado WHERE k = 'iconos'").run();
+    else if (d.iconos && typeof d.iconos === "object") {
+      const ic = {}, png = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+      for (const k of ["i180", "i192", "i512"]) if (png.test(String(d.iconos[k] || "")) && String(d.iconos[k]).length <= 600e3) ic[k] = String(d.iconos[k]);
+      if (Object.keys(ic).length === 3) await guardarEstado(db, "iconos", { ...ic, v: await huellaCorta(ic.i512) });
+    }
     if (d.ajustes && typeof d.ajustes === "object") { await guardarEstado(db, "ajustes", limpiarAjustes({ ...(await cargarAjustes(db, true)), ...d.ajustes })); await cargarAjustes(db, true); }
     await cargarColegio(db, env, true);
     await registrar(db, yo, "colegio", Object.keys(d.colegio || {}).join(", "));
@@ -1186,13 +1259,13 @@ async function adminColegio(db, env, req, url) {
     lista.forEach((x, i) => {
       const correo = normalizarCorreo(x.correo), nombre = limpiarNombre(x.nombre), cursos = cursosLimpios(x.cursos);
       if (!correo) return malas.push({ fila: +x.fila || i + 2, motivo: `Correo no válido (${String(x.correo || "vacío").slice(0, 40)})` });
-      buenas.push({ correo, nombre, cursos, asignaturas: limpiarAsignaturas(x.asignaturas, cursos), admin: x.admin === undefined ? null : x.admin ? 1 : 0 });
+      buenas.push({ correo, nombre, cursos, asignaturas: limpiarAsignaturas(x.asignaturas, cursos), admin: x.admin === undefined ? null : x.admin ? 1 : 0, directivo: x.directivo === undefined ? null : x.directivo ? 1 : 0 });
     });
     if (ruta.endsWith("/guardar") && malas.length) return { error: malas[0].motivo, estado: 400 };
     if (!d.guardar && ruta.endsWith("/importar")) return { revisar: true, buenas: buenas.length, malas };
     // No se puede quitar la administración a uno mismo (para no quedar sin nadie)
-    const ops = buenas.map((p) => db.prepare("INSERT INTO profesores (correo, nombre, cursos, asignaturas, version, admin) VALUES (?1, ?2, ?3, ?4, 1, COALESCE(?5, 0)) ON CONFLICT(correo) DO UPDATE SET nombre = COALESCE(NULLIF(?2, ''), nombre), cursos = ?3, asignaturas = ?4, admin = COALESCE(?5, admin)")
-      .bind(p.correo, p.nombre, JSON.stringify(p.cursos), JSON.stringify(p.asignaturas), p.correo === yo ? 1 : p.admin));
+    const ops = buenas.map((p) => db.prepare("INSERT INTO profesores (correo, nombre, cursos, asignaturas, version, admin, directivo) VALUES (?1, ?2, ?3, ?4, 1, COALESCE(?5, 0), COALESCE(?6, 0)) ON CONFLICT(correo) DO UPDATE SET nombre = COALESCE(NULLIF(?2, ''), nombre), cursos = ?3, asignaturas = ?4, admin = COALESCE(?5, admin), directivo = COALESCE(?6, directivo)")
+      .bind(p.correo, p.nombre, JSON.stringify(p.cursos), JSON.stringify(p.asignaturas), p.correo === yo ? 1 : p.admin, p.directivo));
     for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
     await registrar(db, yo, "profesores", buenas.map((p) => p.correo).join(", "));
     return { ok: true, guardados: buenas.length, malas };
@@ -1242,9 +1315,9 @@ async function adminColegio(db, env, req, url) {
   }
   // Copia completa de los datos del colegio (para guardarla en el computador). Incluye RUT: es solo para la administración.
   if (ruta === "/colegio/respaldo") {
-    const tablas = ["estudiantes", "jefaturas", "apoyos", "salas", "orden_lista", "anotaciones", "entrevistas", "evaluaciones", "fechas_curso"];
+    const tablas = ["estudiantes", "jefaturas", "apoyos", "salas", "orden_lista", "anotaciones", "entrevistas", "evaluaciones", "fechas_curso", "avisos"];
     const out = { producto: PRODUCTO, version: VERSION, fecha: new Date().toISOString(), colegio: await cargarColegio(db, env, true), ajustes: await cargarAjustes(db, true), faltas: await leerFaltas(db),
-      profesores: (await db.prepare("SELECT correo, nombre, cursos, asignaturas, admin FROM profesores").all()).results };
+      profesores: (await db.prepare("SELECT correo, nombre, cursos, asignaturas, admin, directivo FROM profesores").all()).results };
     for (const t of tablas) out[t] = (await db.prepare(`SELECT * FROM ${t}`).all()).results;
     await registrar(db, yo, "respaldo", "descargado");
     return out;
@@ -1252,7 +1325,576 @@ async function adminColegio(db, env, req, url) {
   if (ruta === "/colegio/registro") {
     return { registro: (await db.prepare("SELECT correo, accion, detalle, t FROM registro_admin ORDER BY t DESC LIMIT 200").all()).results };
   }
+  // App de las familias: cuántas familias entraron y tienen notificaciones, por curso
+  if (ruta === "/colegio/app") return estadoAppColegio(db);
+  // Códigos de acceso de un curso: los que faltan se crean solos (para imprimir las hojas)
+  if (ruta === "/colegio/app/codigos") {
+    if (!(await moduloActivo(db, "app"))) return { error: "Primero enciende «App para familias» en «Colegio».", estado: 403 };
+    const curso = limpiarCurso(d.curso);
+    if (!(await cursosIntranet(db)).includes(curso)) return { error: "Ese curso no tiene estudiantes en la lista.", estado: 404 };
+    return codigosCurso(db, curso, yo);
+  }
+  // Cambiar el código de un estudiante (por ejemplo, si se perdió la hoja): el anterior deja de servir
+  if (ruta === "/colegio/app/codigo") {
+    const rut = normalizarRut(d.rut), rol = ROLES_APP[d.rol] ? d.rol : "";
+    if (!rut || !rol) return { error: "Falta el estudiante.", estado: 400 };
+    if (!(await db.prepare("SELECT 1 FROM estudiantes WHERE rut = ?").bind(rut).first())) return { error: "Ese estudiante ya no está en la lista.", estado: 404 };
+    const codigo = await cambiarCodigoApp(db, rut, rol);
+    await registrar(db, yo, "código app cambiado", `${rut} (${ROLES_APP[rol].toLowerCase()})`);
+    return { ok: true, codigo };
+  }
   return { error: "No encontrado", estado: 404 };
+}
+
+/* ==========================================================
+   App del colegio (/app/): familias, estudiantes y directivos
+   - El apoderado (y, si el colegio quiere, el estudiante) entra con el RUT del estudiante y un código de 8 letras y
+     números que imprime la administración. El código se guarda como huella (para revisarlo) y cifrado (para volver a
+     imprimir la hoja); «Cambiar código» deja sin efecto el anterior y las sesiones que entraron con él.
+   - Ven las notas que los profesores anotan en la intranet, la agenda del curso, los avisos del colegio y, si el
+     colegio lo activa, las anotaciones. Les llegan notificaciones al celular, nunca con la nota.
+   - Directivos (cuentas con «Directivo» o «Administración») ven un resumen de cada curso y publican avisos; el
+     profesor o la profesora jefe publica avisos a su curso.
+   ========================================================== */
+const DURACION_FAMILIA = 400 * 864e5;
+// Sin letras ni números que se confunden (0 y O, 1 e I)
+const LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const ROLES_APP = { apo: "Apoderado/a", est: "Estudiante" };
+const NIVELES_AVISO = { info: "Aviso", importante: "Importante", urgente: "Urgente" };
+const nuevoCodigoApp = () => [...crypto.getRandomValues(new Uint8Array(8))].map((x) => LETRAS_CODIGO[x & 31]).join("");
+const codigoBonito = (c) => (c ? c.slice(0, 4) + "-" + c.slice(4) : "");
+const limpiarCodigoApp = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+const primerNombre = (n) => { const x = String(n || ""), c = x.split(","); return nombreBonito((c.length === 2 ? c[1] : x).trim().split(/\s+/)[0] || ""); };
+const notasFamilia = async (db) => { const mo = (await cargarColegio(db)).modulos; return !!(mo.app && mo.appNotas && mo.notas); };
+async function huellaCodigoApp(db, rut, rol, codigo) {
+  return hexDe(await crypto.subtle.sign("HMAC", await llaveCurso(db, "codigo-app"), texto(`${rut}|${rol}|${codigo}`)));
+}
+async function llaveCifrado(db) {
+  await llaveCurso(db);
+  const k = await leerEstado(db, "llave_curso");
+  return crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", texto("cifrar-codigos|" + k)), "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function cifrarTexto(db, s, llave) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return b64url(iv) + "." + b64url(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, llave || (await llaveCifrado(db)), texto(s)));
+}
+async function descifrarTexto(db, s, llave) {
+  try { const [a, b] = String(s || "").split("."); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64url(a) }, llave || (await llaveCifrado(db)), deB64url(b))); }
+  catch (e) { return ""; }
+}
+// Quiénes tienen código: el apoderado siempre; el estudiante si el colegio lo permite
+const rolesApp = (mo) => (mo.appEstudiantes ? ["apo", "est"] : ["apo"]);
+// Límite de intentos con una llave (por conexión, por estudiante…): con «tope» fallos se bloquea por «minutos» (y el doble cada vez)
+async function bloqueado(db, llave) {
+  const r = await db.prepare("SELECT hasta FROM intentos WHERE ip = ?").bind(llave).first();
+  return r && r.hasta > Date.now() ? Math.ceil((r.hasta - Date.now()) / 60000) : 0;
+}
+async function anotarFallo(db, llave, tope, minutos) {
+  const ahora = Date.now(), r = await db.prepare("SELECT fallos FROM intentos WHERE ip = ?").bind(llave).first();
+  const fallos = (r ? r.fallos : 0) + 1, hasta = fallos >= tope ? ahora + Math.min(minutos * 60000 * 2 ** (fallos - tope), 864e5) : 0;
+  await db.prepare("INSERT INTO intentos (ip, fallos, hasta) VALUES (?1, ?2, ?3) ON CONFLICT(ip) DO UPDATE SET fallos = ?2, hasta = ?3").bind(llave, fallos, hasta).run();
+}
+
+/* ---------- Códigos de acceso (administración) ---------- */
+async function accesosDe(db, ruts) {
+  const out = [];
+  for (let i = 0; i < ruts.length; i += 80) {
+    const parte = ruts.slice(i, i + 80);
+    out.push(...(await db.prepare(`SELECT rut, rol, cifrado, version, ultimo FROM accesos_app WHERE rut IN (${parte.map(() => "?").join(",")})`).bind(...parte).all()).results);
+  }
+  return new Map(out.map((f) => [f.rut + "|" + f.rol, f]));
+}
+async function codigosCurso(db, curso, yo) {
+  const mo = (await cargarColegio(db)).modulos, roles = rolesApp(mo);
+  const { est } = await estudiantesEnOrden(db, await anioLista(db), curso);
+  const ruts = est.map((e) => e.rut), llave = await llaveCifrado(db);
+  let de = await accesosDe(db, ruts);
+  const ops = [], t = Date.now();
+  for (const e of est) for (const rol of roles) {
+    if (de.has(e.rut + "|" + rol)) continue;
+    const c = nuevoCodigoApp();
+    ops.push(db.prepare("INSERT OR IGNORE INTO accesos_app (rut, rol, hash, cifrado, version, creado) VALUES (?, ?, ?, ?, 1, ?)").bind(e.rut, rol, await huellaCodigoApp(db, e.rut, rol, c), await cifrarTexto(db, c, llave), t));
+  }
+  for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
+  if (ops.length) { await registrar(db, yo, "códigos app", `${curso}: ${ops.length} nuevos`); de = await accesosDe(db, ruts); }
+  const filas = [];
+  for (const e of est) {
+    const x = { rut: e.rut, nombre: e.nombre, corto: e.corto };
+    for (const rol of roles) { const f = de.get(e.rut + "|" + rol); x[rol] = f ? { codigo: codigoBonito(await descifrarTexto(db, f.cifrado, llave)), entro: f.ultimo || 0 } : null; }
+    filas.push(x);
+  }
+  return { curso, roles, nuevos: ops.length, estudiantes: filas };
+}
+async function cambiarCodigoApp(db, rut, rol) {
+  const c = nuevoCodigoApp(), t = Date.now();
+  await db.batch([
+    db.prepare("INSERT INTO accesos_app (rut, rol, hash, cifrado, version, creado) VALUES (?1, ?2, ?3, ?4, 1, ?5) ON CONFLICT(rut, rol) DO UPDATE SET hash = ?3, cifrado = ?4, version = version + 1, creado = ?5, ultimo = NULL")
+      .bind(rut, rol, await huellaCodigoApp(db, rut, rol, c), await cifrarTexto(db, c), t),
+    // Los celulares que entraron con el código anterior dejan de recibir avisos de este estudiante
+    db.prepare("DELETE FROM subs_est WHERE rut = ? AND rol = ?").bind(rut, rol),
+  ]);
+  return codigoBonito(c);
+}
+async function estadoAppColegio(db) {
+  const mo = (await cargarColegio(db)).modulos;
+  const est = new Map((await db.prepare("SELECT curso, COUNT(*) AS n FROM estudiantes GROUP BY curso").all()).results.map((r) => [r.curso, r.n]));
+  const cod = (await db.prepare("SELECT e.curso, a.rol, COUNT(*) AS n, SUM(CASE WHEN a.ultimo IS NULL THEN 0 ELSE 1 END) AS entraron FROM accesos_app a JOIN estudiantes e ON e.rut = a.rut GROUP BY e.curso, a.rol").all()).results;
+  const push = new Map((await db.prepare("SELECT e.curso, COUNT(DISTINCT s.rut) AS n FROM subs_est s JOIN estudiantes e ON e.rut = s.rut GROUP BY e.curso").all()).results.map((r) => [r.curso, r.n]));
+  const de = (c, rol, k) => ((cod.find((x) => x.curso === c && x.rol === rol) || {})[k]) || 0;
+  const cursos = (await cursosIntranet(db)).map((c) => ({ curso: c, estudiantes: est.get(c) || 0, codigos: de(c, "apo", "n"), apoderados: de(c, "apo", "entraron"), estudiantesApp: de(c, "est", "entraron"), avisos: push.get(c) || 0 }));
+  const n = async (sql, ...a) => ((await db.prepare(sql).bind(...a).first()) || {}).n || 0;
+  return { modulos: { app: !!mo.app, appEstudiantes: !!mo.appEstudiantes, appNotas: !!mo.appNotas, appAnotaciones: !!mo.appAnotaciones }, cursos,
+    celulares: await n("SELECT COUNT(*) AS n FROM subs"), avisos: await n("SELECT COUNT(*) AS n FROM avisos WHERE t > ?", Date.now() - 365 * 864e5), envio: await leerEstado(db, "push") };
+}
+
+/* ---------- Familias y estudiantes: entrar y ver ---------- */
+async function sesionFamilia(db, rut, rol, v) {
+  const p = b64url(texto(JSON.stringify({ r: "f", rut, rol, v, i: Date.now(), e: Date.now() + DURACION_FAMILIA })));
+  return p + "." + b64url(await crypto.subtle.sign("HMAC", await llaveCurso(db, "familia"), texto(p)));
+}
+// Quién es: { rut, rol, est }. null si venció, si cambiaron su código o si ya no está en la lista.
+async function quienFamilia(db, sesion) {
+  const m = /^([A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{20,})$/.exec(String(sesion || ""));
+  if (!m || !(await crypto.subtle.verify("HMAC", await llaveCurso(db, "familia"), deB64url(m[2]), texto(m[1])))) return null;
+  let d; try { d = JSON.parse(new TextDecoder().decode(deB64url(m[1]))); } catch (e) { return null; }
+  if (!d || d.r !== "f" || !(d.e > Date.now())) return null;
+  const a = await db.prepare("SELECT version FROM accesos_app WHERE rut = ? AND rol = ?").bind(d.rut, d.rol).first();
+  if (!a || a.version !== d.v) return null;
+  const e = await db.prepare("SELECT rut, nombre, curso, correo FROM estudiantes WHERE rut = ?").bind(d.rut).first();
+  return e ? { rut: e.rut, rol: d.rol, est: e, datos: d } : null;
+}
+const resumenEstudiante = (e, rol) => ({ estudiante: { nombre: nombreBonito(e.nombre), corto: nombreLista(e.nombre, e.correo).corto, curso: e.curso }, rol });
+const MALO_FAMILIA = { error: "El RUT o el código no coinciden. Revisa los dos: el código está en la hoja que entregó el colegio.", estado: 401 };
+async function entrarFamilia(db, ip, d) {
+  const mo = (await cargarColegio(db)).modulos;
+  if (!mo.app) return { error: "La app aún no está activa en tu colegio.", estado: 403, apagada: true };
+  const dia = hoyChile(), kIp = `app|${ip}|${dia}`;
+  const espera = await bloqueado(db, kIp);
+  if (espera) return { error: `Demasiados intentos. Espera ${espera} minutos e inténtalo de nuevo.`, estado: 429 };
+  const busq = await sinBusquedas(db, ip);
+  if (busq) return { error: busq, estado: 429 };
+  const ruts = rutsPosibles(d.rut), codigo = limpiarCodigoApp(d.codigo);
+  if (!ruts.length) return { error: "Revisa el RUT del estudiante (con o sin puntos y guion).", estado: 400 };
+  if (codigo.length !== 8) return { error: "El código tiene 8 letras y números (por ejemplo ABCD-EF23). Está en la hoja que entregó el colegio.", estado: 400 };
+  const e = await db.prepare(`SELECT rut, nombre, curso, correo FROM estudiantes WHERE rut IN (${ruts.map(() => "?").join(",")})`).bind(...ruts).first();
+  if (!e) { await noEncontrado(db, ip); await anotarFallo(db, kIp, 10, 15); return MALO_FAMILIA; }
+  // Además del límite por conexión, uno por estudiante: nadie prueba códigos de un RUT desde muchas conexiones
+  const kRut = `apprut|${e.rut}|${dia}`;
+  if (await bloqueado(db, kRut)) return { error: "Hubo muchos intentos con el RUT de este estudiante. Por seguridad, espera una hora o pide ayuda al colegio.", estado: 429 };
+  let ok = null;
+  for (const f of (await db.prepare("SELECT rol, hash, version FROM accesos_app WHERE rut = ?").bind(e.rut).all()).results)
+    if (await mismaClave(await huellaCodigoApp(db, e.rut, f.rol, codigo), f.hash)) ok = f;
+  if (!ok) { await anotarFallo(db, kIp, 10, 15); await anotarFallo(db, kRut, 8, 60); return MALO_FAMILIA; }
+  if (ok.rol === "est" && !mo.appEstudiantes) return { error: "Por ahora la app es solo para apoderados: usa el código del apoderado.", estado: 403 };
+  await db.batch([db.prepare("DELETE FROM intentos WHERE ip = ?").bind(kIp), db.prepare("UPDATE accesos_app SET ultimo = ? WHERE rut = ? AND rol = ?").bind(Date.now(), e.rut, ok.rol)]);
+  return { sesion: await sesionFamilia(db, e.rut, ok.rol, ok.version), ...resumenEstudiante(e, ok.rol) };
+}
+async function avisosDeCurso(db, curso) {
+  const hoy = hoyChile();
+  const filas = (await db.prepare("SELECT id, titulo, texto, nivel, cursos, firma, autor_nombre, hasta, t FROM avisos WHERE t > ? ORDER BY t DESC LIMIT 300").bind(Date.now() - 180 * 864e5).all()).results;
+  return filas.filter((a) => { const c = JSON.parse(a.cursos || "[]"); return (!c.length || c.includes(curso)) && (!a.hasta || a.hasta >= hoy); }).slice(0, 40)
+    .map((a) => ({ id: a.id, titulo: a.titulo, texto: a.texto || "", nivel: a.nivel, de: a.firma || nombreBonito(a.autor_nombre || ""), hasta: a.hasta || "", t: a.t }));
+}
+async function datosFamilia(db, f) {
+  const col = await cargarColegio(db), mo = col.modulos, anio = await anioLista(db), aj = await cargarAjustes(db), e = f.est;
+  const ver = { notas: !!(mo.notas && mo.appNotas), agenda: !!mo.agenda, anotaciones: !!(mo.anotaciones && mo.appAnotaciones) };
+  const j = (await jefesDe(db, anio)).get(e.curso);
+  const out = { ...resumenEstudiante(e, f.rol), anio, hoy: hoyChile(), ver, jefe: j ? nombreBonito(j.nombre) : "" };
+  if (ver.notas) {
+    const cat = ((await catalogoPruebas(db)).find((c) => c.curso === e.curso) || { asignaturas: [] }).asignaturas.map((a) => a.nombre);
+    const evs = (await db.prepare("SELECT id, asignatura, tipo, titulo, fecha, notas, partes, grupo, semestre, creada, t FROM evaluaciones WHERE anio = ? AND curso = ?").bind(anio, e.curso).all()).results;
+    const por = new Map();
+    for (const x of evs) {
+      const n = JSON.parse(x.notas || "{}")[e.rut];
+      if (!n) continue;
+      const pa = x.partes ? JSON.parse(x.partes)[e.rut] : null;
+      if (!por.has(x.asignatura)) por.set(x.asignatura, []);
+      por.get(x.asignatura).push({ id: x.id, tipo: x.tipo, titulo: x.titulo, fecha: x.fecha || "", grupo: GRUPOS_EVALUACION.includes(x.grupo) ? x.grupo : "", semestre: semestreDe(x), nota: n,
+        ...(Array.isArray(pa) && pa[0] && pa[1] ? { partes: pa } : {}), creada: +x.creada || x.t, t: x.t });
+    }
+    const pos = (a) => { const i = cat.indexOf(a); return i < 0 ? 999 : i; };
+    out.notas = { pesoProceso: aj.pesoProceso, semestre: semestreDeFecha(hoyChile()),
+      asignaturas: [...por].sort((a, b) => pos(a[0]) - pos(b[0]) || a[0].localeCompare(b[0], "es"))
+        .map(([nombre, l]) => ({ nombre, evaluaciones: l.sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "") || a.creada - b.creada) })) };
+  }
+  if (ver.agenda) {
+    const desde = new Intl.DateTimeFormat("sv", { timeZone: "America/Santiago" }).format(new Date(Date.now() - 7 * 864e5));
+    out.agenda = (await fechasDe(db, [e.curso])).filter((x) => (x.fin || x.fecha) >= desde).slice(0, 80)
+      .map((x) => ({ id: x.id, fecha: x.fecha, fin: x.fin || "", hora: x.hora || "", titulo: x.titulo, tipo: x.tipo, descripcion: x.descripcion || "", asignatura: x.asignatura || "" }));
+  }
+  if (ver.anotaciones) {
+    out.anotaciones = (await db.prepare("SELECT gravedad, codigo, falta, asignatura, t FROM anotaciones WHERE rut = ? AND anio = ? ORDER BY t DESC LIMIT 100").bind(e.rut, anioEscolar()).all()).results
+      .map((a) => { const fx = a.falta ? JSON.parse(a.falta) : {}; return { g: a.gravedad, c: a.codigo, corto: fx.corto || "", texto: fx.texto || "", asig: a.asignatura || "", t: a.t }; });
+  }
+  out.avisos = await avisosDeCurso(db, e.curso);
+  return out;
+}
+// Un celular que activa las notificaciones queda ligado a los estudiantes que tiene en la app
+async function suscribirFamilia(db, url, d) {
+  const ep = String(d.endpoint || "");
+  if (!/^https:\/\/\S{10,900}$/.test(ep)) return { error: "Este celular no entregó una dirección para las notificaciones.", estado: 400 };
+  if (d.quitar) {
+    await db.batch([db.prepare("DELETE FROM subs_est WHERE endpoint = ?").bind(ep), db.prepare("DELETE FROM subs WHERE endpoint = ?").bind(ep), db.prepare("DELETE FROM notif WHERE endpoint = ?").bind(ep)]);
+    return { ok: true };
+  }
+  const vistos = [];
+  for (const s of (Array.isArray(d.sesiones) ? d.sesiones : []).slice(0, 8)) {
+    const f = await quienFamilia(db, s);
+    if (f && !vistos.some((v) => v.rut === f.rut)) vistos.push(f);
+  }
+  if (!vistos.length) return { error: "Entra primero con el RUT y el código del estudiante.", estado: 401, salir: true };
+  const t = Date.now();
+  await db.batch([
+    db.prepare("INSERT INTO subs (endpoint, t) VALUES (?1, ?2) ON CONFLICT(endpoint) DO UPDATE SET t = ?2").bind(ep, t),
+    db.prepare("DELETE FROM subs_est WHERE endpoint = ?").bind(ep),
+    ...vistos.map((f) => db.prepare("INSERT OR REPLACE INTO subs_est (endpoint, rut, rol, t) VALUES (?, ?, ?, ?)").bind(ep, f.rut, f.rol, t)),
+  ]);
+  // La dirección del colegio va en la firma de cada notificación (la piden Google y Apple)
+  if ((await leerEstado(db, "sitio")) !== url.origin) await guardarEstado(db, "sitio", url.origin);
+  return { ok: true, estudiantes: vistos.length };
+}
+async function probarPush(db, d) {
+  const ep = String(d.endpoint || "").slice(0, 1000);
+  if (!ep || !(await db.prepare("SELECT 1 FROM subs WHERE endpoint = ?").bind(ep).first())) return { error: "Este celular aún no tiene las notificaciones activadas.", estado: 404 };
+  const k = `prueba|${await huellaCorta(ep)}|${hoyChile()}`;
+  if (await bloqueado(db, k)) return { error: "Ya probaste varias veces. Espera un rato e inténtalo de nuevo.", estado: 429 };
+  await anotarFallo(db, k, 6, 60);
+  await encolarMensajes(db, [[ep, "Prueba recibida ✓", "Las notificaciones del colegio funcionan en este celular."]], "/app/");
+  return { ok: true, enviadas: await vaciarCola(db, 1, ep) };
+}
+async function rutaFamilia(db, req, url) {
+  const d = await req.json().catch(() => ({}));
+  const ip = req.headers.get("CF-Connecting-IP") || "?", ruta = url.pathname;
+  if (ruta === "/familia/entrar") return entrarFamilia(db, ip, d);
+  const mo = (await cargarColegio(db)).modulos;
+  if (!mo.app) return { error: "La app aún no está activa en tu colegio.", estado: 403, apagada: true };
+  if (ruta === "/familia/push") return suscribirFamilia(db, url, d);
+  if (ruta === "/familia/push/probar") return probarPush(db, d);
+  const f = await quienFamilia(db, d.sesion);
+  if (!f) return { error: "Este acceso ya no sirve: el colegio pudo haber cambiado el código. Entra de nuevo con el código nuevo.", estado: 401, salir: true };
+  if (f.rol === "est" && !mo.appEstudiantes) return { error: "Por ahora la app es solo para apoderados.", estado: 403, salir: true };
+  if (ruta === "/familia/estudiante") {
+    const r = await datosFamilia(db, f);
+    // La sesión se renueva sola una vez al mes: no hay que volver a entrar
+    if (f.datos.e - Date.now() < DURACION_FAMILIA - 30 * 864e5) r.nuevaSesion = await sesionFamilia(db, f.rut, f.rol, f.datos.v);
+    return r;
+  }
+  return { error: "No encontrado", estado: 404 };
+}
+
+/* ---------- Directivos y profesores jefe ---------- */
+const redondear = (x) => Math.round(x * 10 + 1e-9) / 10;
+const media = (l) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
+// Promedio de un estudiante en una asignatura y semestre, como en la intranet: proceso y producto con su peso si tiene de
+// los dos; si no, el promedio de todas sus notas
+function promedioAsignatura(evs, rut, w) {
+  const prom = (l) => { const v = l.map((x) => x.n[rut]).filter(Boolean).map(Number); return v.length ? redondear(media(v)) : null; };
+  const pr = evs.filter((x) => x.grupo === "proceso"), po = evs.filter((x) => x.grupo === "producto");
+  if (pr.length && po.length) { const a = prom(pr), b = prom(po); if (a != null && b != null) return redondear(w * a + (1 - w) * b); }
+  return prom(evs);
+}
+// Las evaluaciones de un semestre: curso → asignatura → [{ grupo, n }]
+async function evaluacionesSemestre(db, anio, sem, curso) {
+  const filas = (await db.prepare(`SELECT curso, asignatura, grupo, semestre, fecha, t, notas FROM evaluaciones WHERE anio = ?${curso ? " AND curso = ?" : ""}`).bind(...(curso ? [anio, curso] : [anio])).all()).results;
+  const out = new Map(), ultima = new Map();
+  for (const f of filas) {
+    if (semestreDe(f) !== sem) continue;
+    if (!out.has(f.curso)) out.set(f.curso, new Map());
+    const m = out.get(f.curso);
+    if (!m.has(f.asignatura)) m.set(f.asignatura, []);
+    m.get(f.asignatura).push({ grupo: f.grupo, n: JSON.parse(f.notas || "{}") });
+    ultima.set(f.curso, Math.max(ultima.get(f.curso) || 0, f.t));
+  }
+  return { porCurso: out, ultima };
+}
+function alumnosCurso(est, asigs, w) {
+  return est.map((e) => {
+    const proms = {};
+    for (const [a, evs] of asigs || []) { const p = promedioAsignatura(evs, e.rut, w); if (p != null) proms[a] = p; }
+    const v = Object.values(proms);
+    return { e, proms, gen: v.length ? redondear(media(v)) : null, rojas: Object.entries(proms).filter(([, p]) => p < 4) };
+  });
+}
+async function gravesRecientes(db, curso) {
+  const filas = (await db.prepare(`SELECT curso, rut, gravedad FROM anotaciones WHERE anio = ? AND t > ?${curso ? " AND curso = ?" : ""}`).bind(...(curso ? [anioEscolar(), Date.now() - 30 * 864e5, curso] : [anioEscolar(), Date.now() - 30 * 864e5])).all()).results;
+  return filas;
+}
+// El semestre que se pidió; si no se pidió, el de hoy, salvo que aún no haya notas del 2° (entonces el 1°)
+async function semestreVisible(db, anio, d, curso) {
+  if (["1", "2"].includes(String(d.semestre))) return String(d.semestre);
+  const sem = semestreDeFecha(hoyChile());
+  if (sem === "1") return sem;
+  const filas = (await db.prepare(`SELECT semestre, fecha, t FROM evaluaciones WHERE anio = ?${curso ? " AND curso = ?" : ""}`).bind(...(curso ? [anio, curso] : [anio])).all()).results;
+  return !filas.length || filas.some((f) => semestreDe(f) === "2") ? "2" : "1";
+}
+async function resumenDireccion(db, anio, cursos, d) {
+  const sem = await semestreVisible(db, anio, d), w = AJUSTES.pesoProceso / 100;
+  const { porCurso, ultima } = await evaluacionesSemestre(db, anio, sem);
+  const anot = await gravesRecientes(db), cat = await catalogoPruebas(db);
+  const estTodos = (await db.prepare("SELECT rut, curso FROM estudiantes").all()).results;
+  const lista = cursos.map((c) => {
+    const est = estTodos.filter((e) => e.curso === c), asigs = porCurso.get(c) || new Map(), al = alumnosCurso(est, asigs, w), con = al.filter((a) => a.gen != null);
+    const catC = ((cat.find((x) => x.curso === c) || {}).asignaturas || []).map((a) => a.nombre);
+    const graves = anot.filter((a) => a.curso === c && a.gravedad !== "leve");
+    return { curso: c, estudiantes: est.length, conNotas: con.length, promedio: con.length ? redondear(media(con.map((a) => a.gen))) : null,
+      bajo4: con.filter((a) => a.gen < 4).length, conRojas: con.filter((a) => a.rojas.length).length, graves: graves.length, leves: anot.filter((a) => a.curso === c && a.gravedad === "leve").length,
+      evaluaciones: [...asigs.values()].reduce((n, l) => n + l.length, 0), ultima: ultima.get(c) || 0, sinNotas: catC.filter((a) => !asigs.has(a)) };
+  });
+  const con = lista.filter((c) => c.promedio != null);
+  return { anio, semestre: sem, actual: semestreDeFecha(hoyChile()), cursos: lista,
+    total: { estudiantes: lista.reduce((n, c) => n + c.estudiantes, 0), promedio: con.length ? redondear(media(con.map((c) => c.promedio))) : null, conRojas: lista.reduce((n, c) => n + c.conRojas, 0),
+      graves: lista.reduce((n, c) => n + c.graves, 0), evaluaciones: lista.reduce((n, c) => n + c.evaluaciones, 0) } };
+}
+async function cursoDireccion(db, anio, cursos, d) {
+  const curso = String(d.curso || "");
+  if (!cursos.includes(curso)) return { error: "Ese curso no está en la lista del colegio.", estado: 404 };
+  const sem = await semestreVisible(db, anio, d, curso), w = AJUSTES.pesoProceso / 100;
+  const { porCurso } = await evaluacionesSemestre(db, anio, sem, curso);
+  const asigs = porCurso.get(curso) || new Map();
+  const { est } = await estudiantesEnOrden(db, anio, curso);
+  const al = alumnosCurso(est, asigs, w), anot = await gravesRecientes(db, curso), ids = await idsIntranet(db, est.map((e) => e.rut));
+  const j = (await jefesDe(db, anio)).get(curso);
+  const asignaturas = [...asigs].map(([nombre, evs]) => {
+    const v = al.map((a) => a.proms[nombre]).filter((p) => p != null);
+    return { nombre, evaluaciones: evs.length, promedio: v.length ? redondear(media(v)) : null, bajo4: v.filter((p) => p < 4).length };
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const estudiantes = al.map((a) => ({ id: ids.get(a.e.rut), nombre: a.e.nombre, corto: a.e.corto, gen: a.gen, rojas: a.rojas.map(([asig, p]) => ({ asig, p })).sort((x, y) => x.p - y.p),
+    graves: anot.filter((x) => x.rut === a.e.rut && x.gravedad !== "leve").length, leves: anot.filter((x) => x.rut === a.e.rut && x.gravedad === "leve").length }))
+    .sort((x, y) => y.rojas.length - x.rojas.length || y.graves - x.graves || (x.gen == null) - (y.gen == null) || (x.gen || 0) - (y.gen || 0));
+  return { anio, curso, semestre: sem, jefe: j ? nombreBonito(j.nombre) : "", asignaturas, estudiantes };
+}
+async function listaAvisos(db, p, directivo, mias) {
+  const filas = (await db.prepare("SELECT * FROM avisos WHERE t > ? ORDER BY t DESC LIMIT 200").bind(Date.now() - 365 * 864e5).all()).results;
+  return { avisos: filas.filter((a) => directivo || a.autor === p.correo || JSON.parse(a.cursos || "[]").some((c) => mias.includes(c)))
+    .map((a) => ({ id: a.id, titulo: a.titulo, texto: a.texto || "", nivel: a.nivel, cursos: JSON.parse(a.cursos || "[]"), firma: a.firma || "", hasta: a.hasta || "", notificar: !!a.notificar,
+      celulares: a.celulares || 0, autor: nombreBonito(a.autor_nombre || a.autor), t: a.t, puede: directivo || a.autor === p.correo })) };
+}
+async function rutaDireccion(db, req, url) {
+  const d = await req.json().catch(() => ({}));
+  const q = await quienCurso(db, d.sesion);
+  if (!q) return { error: "La sesión venció. Vuelve a entrar.", estado: 401, salir: true };
+  const p = q.profe, ruta = url.pathname, mo = (await cargarColegio(db)).modulos, anio = await anioLista(db);
+  const directivo = !!(p.admin || p.directivo);
+  const jefes = await jefesDe(db, anio), mias = [...jefes].filter(([, j]) => j.correo === p.correo).map(([c]) => c);
+  const todos = await cursosIntranet(db);
+  if (ruta === "/direccion/inicio") return { nombre: nombreBonito(p.nombre || ""), directivo, admin: !!p.admin, jefaturas: mias, cursos: directivo ? todos : mias, niveles: NIVELES_AVISO,
+    ver: { resumen: directivo && !!mo.direccion && !!mo.notas, avisos: !!mo.app && (directivo || mias.length > 0), app: !!mo.app } };
+  if (ruta === "/direccion/resumen" || ruta === "/direccion/curso") {
+    if (!directivo) return { error: "El resumen de los cursos es para directivos.", estado: 403 };
+    if (!mo.direccion || !mo.notas) return { error: "El resumen para directivos no está activo en tu colegio.", estado: 403, apagada: true };
+    return ruta === "/direccion/resumen" ? resumenDireccion(db, anio, todos, d) : cursoDireccion(db, anio, todos, d);
+  }
+  if (!mo.app) return { error: "La app para familias no está activa: los avisos no le llegarían a nadie.", estado: 403, apagada: true };
+  if (!directivo && !mias.length) return { error: "Los avisos los publican los directivos y los profesores jefe (a su curso).", estado: 403 };
+  if (ruta === "/direccion/avisos") return listaAvisos(db, p, directivo, mias);
+  if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
+  const x = d.aviso || {}, previa = x.id || d.id ? await db.prepare("SELECT * FROM avisos WHERE id = ?").bind(+(x.id || d.id) || 0).first() : null;
+  if ((x.id || d.id) && !previa) return { error: "Ese aviso ya no está.", estado: 404 };
+  if (previa && !directivo && previa.autor !== p.correo) return { error: "Solo quien publicó el aviso (o un directivo) puede cambiarlo.", estado: 403 };
+  if (ruta === "/direccion/aviso/borrar") {
+    if (!previa) return { error: "Falta el aviso.", estado: 400 };
+    await db.prepare("DELETE FROM avisos WHERE id = ?").bind(previa.id).run();
+    return { ...(await listaAvisos(db, p, directivo, mias)), borrado: previa.id };
+  }
+  if (ruta !== "/direccion/aviso") return { error: "No encontrado", estado: 404 };
+  const corto = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+  const titulo = corto(x.titulo, 100), cuerpo = String(x.texto == null ? "" : x.texto).replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1500);
+  const nivel = NIVELES_AVISO[x.nivel] ? x.nivel : "info", firma = corto(x.firma, 60);
+  const cursos = [...new Set((Array.isArray(x.cursos) ? x.cursos : []).map(String))].filter((c) => todos.includes(c));
+  const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(x.hasta || "")) && String(x.hasta) >= hoyChile() ? String(x.hasta) : "";
+  if (!titulo) return { error: "Escribe el título del aviso.", estado: 400 };
+  if ([titulo, cuerpo, firma].some((v) => PARECE_TOKEN.test(v))) return { error: "El texto parece incluir una clave. No se guardó.", estado: 400 };
+  // El profesor jefe, solo a su curso; los directivos a cualquiera (sin cursos = todo el colegio)
+  if (!directivo && (!cursos.length || cursos.some((c) => !mias.includes(c)))) return { error: "Elige tu curso: como profesor/a jefe publicas avisos a tu curso.", estado: 403 };
+  const ahora = Date.now();
+  if (previa) {
+    await db.prepare("UPDATE avisos SET titulo = ?, texto = ?, nivel = ?, cursos = ?, firma = ?, hasta = ?, t = ? WHERE id = ?").bind(titulo, cuerpo, nivel, JSON.stringify(cursos), firma, hasta, ahora, previa.id).run();
+    return { ...(await listaAvisos(db, p, directivo, mias)), guardado: previa.id, celulares: 0 };
+  }
+  if (await db.prepare("SELECT id FROM avisos WHERE autor = ? AND titulo = ? AND creado > ?").bind(p.correo, titulo, ahora - 60e3).first()) return { error: "Ya publicaste este aviso hace un momento.", estado: 409 };
+  const notificar = x.notificar !== false;
+  const r = await db.prepare("INSERT INTO avisos (titulo, texto, nivel, cursos, firma, hasta, notificar, autor, autor_nombre, t, creado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+    .bind(titulo, cuerpo, nivel, JSON.stringify(cursos), firma, hasta, notificar ? 1 : 0, p.correo, p.nombre || p.correo, ahora, ahora).first();
+  let celulares = 0;
+  if (notificar) {
+    const eps = await endpointsDeCursos(db, cursos);
+    await encolarMensajes(db, eps.map((ep) => [ep, (nivel === "info" ? titulo : `${NIVELES_AVISO[nivel]}: ${titulo}`).slice(0, 120), (cuerpo || "Toca para leerlo en la app.").slice(0, 200)]), "/app/#avisos");
+    celulares = eps.length;
+    await db.prepare("UPDATE avisos SET celulares = ? WHERE id = ?").bind(celulares, r.id).run();
+  }
+  return { ...(await listaAvisos(db, p, directivo, mias)), guardado: r.id, celulares };
+}
+
+/* ---------- Notificaciones (Web Push sin contenido: el celular pide el texto al recibirla) ---------- */
+async function llavesPush(db) {
+  let g = await leerEstado(db, "vapid");
+  if (!g) {
+    const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    g = { privada: await crypto.subtle.exportKey("jwk", par.privateKey), publica: b64url(await crypto.subtle.exportKey("raw", par.publicKey)) };
+    await db.prepare("INSERT OR IGNORE INTO estado (k, v) VALUES ('vapid', ?)").bind(JSON.stringify(g)).run();
+    g = await leerEstado(db, "vapid");
+  }
+  return g;
+}
+async function firmaPush(g, audiencia, sitio) {
+  const key = await crypto.subtle.importKey("jwk", g.privada, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const cab = b64url(texto(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const cue = b64url(texto(JSON.stringify({ aud: audiencia, exp: Math.floor(Date.now() / 1000) + 3600, sub: sitio })));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, texto(`${cab}.${cue}`));
+  return `vapid t=${cab}.${cue}.${b64url(sig)}, k=${g.publica}`;
+}
+// Sin encabezado «Topic»: Apple lo rechaza y no hace falta
+function empujar(g, firmas, endpoint, sitio) {
+  const aud = new URL(endpoint).origin;
+  firmas[aud] = firmas[aud] || firmaPush(g, aud, sitio);
+  return firmas[aud].then((a) => fetch(endpoint, { method: "POST", headers: { Authorization: a, TTL: "43200", Urgency: "high", "Content-Length": "0" } }));
+}
+// Celulares de unos estudiantes (los del estudiante solo si el colegio deja entrar a los estudiantes)
+async function endpointsDe(db, ruts, soloApoderados) {
+  const mo = (await cargarColegio(db)).modulos, out = new Set();
+  for (let i = 0; i < ruts.length; i += 80) {
+    const parte = ruts.slice(i, i + 80);
+    (await db.prepare(`SELECT endpoint, rol FROM subs_est WHERE rut IN (${parte.map(() => "?").join(",")})`).bind(...parte).all()).results
+      .forEach((r) => { if (r.rol === "apo" || (mo.appEstudiantes && !soloApoderados)) out.add(r.endpoint); });
+  }
+  return [...out];
+}
+// Celulares de unos cursos (sin cursos: todo el colegio)
+async function endpointsDeCursos(db, cursos) {
+  const mo = (await cargarColegio(db)).modulos, out = new Set();
+  const filas = cursos.length ? (await db.prepare(`SELECT s.endpoint, s.rol FROM subs_est s JOIN estudiantes e ON e.rut = s.rut WHERE e.curso IN (${cursos.map(() => "?").join(",")})`).bind(...cursos).all()).results
+    : (await db.prepare("SELECT s.endpoint, s.rol FROM subs_est s JOIN estudiantes e ON e.rut = s.rut").all()).results;
+  filas.forEach((r) => { if (r.rol === "apo" || mo.appEstudiantes) out.add(r.endpoint); });
+  return [...out];
+}
+// Deja mensajes para unos celulares; salen en el próximo minuto (o al tiro, después de responder)
+let HAY_ENVIOS = false;
+async function encolarMensajes(db, mensajes, url) {
+  if (!mensajes.length) return;
+  const t = Date.now();
+  const ops = mensajes.flatMap(([ep, titulo, cuerpo]) => [
+    db.prepare("INSERT INTO notif (endpoint, titulo, cuerpo, url, t) VALUES (?, ?, ?, ?, ?)").bind(ep, String(titulo).slice(0, 120), String(cuerpo).slice(0, 240), url, t),
+    db.prepare("INSERT INTO cola_push (endpoint, t) VALUES (?1, ?2) ON CONFLICT(endpoint) DO UPDATE SET t = ?2").bind(ep, t)]);
+  for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
+  HAY_ENVIOS = true;
+}
+async function vaciarCola(db, max, soloEp) {
+  const filas = soloEp ? (await db.prepare("SELECT endpoint FROM cola_push WHERE endpoint = ?").bind(soloEp).all()).results
+    : (await db.prepare("SELECT endpoint FROM cola_push ORDER BY t LIMIT ?").bind(max).all()).results;
+  if (!filas.length) return 0;
+  // Se sacan de la cola antes de enviar: así otra llamada no los repite
+  for (let i = 0; i < filas.length; i += 90) await db.batch(filas.slice(i, i + 90).map((f) => db.prepare("DELETE FROM cola_push WHERE endpoint = ?").bind(f.endpoint)));
+  const g = await llavesPush(db), firmas = {}, sitio = (await leerEstado(db, "sitio")) || "https://localhost";
+  const res = await Promise.all(filas.map((f) => empujar(g, firmas, f.endpoint, sitio).catch(() => null)));
+  // Celulares que ya no existen (desinstalaron la app o bloquearon las notificaciones): se borran
+  const muertos = filas.filter((f, i) => res[i] && (res[i].status === 404 || res[i].status === 410)).map((f) => f.endpoint);
+  for (let i = 0; i < muertos.length; i += 30) await db.batch(muertos.slice(i, i + 30).flatMap((ep) => ["subs", "subs_est", "notif"].map((t) => db.prepare(`DELETE FROM ${t} WHERE endpoint = ?`).bind(ep))));
+  const ok = res.filter((r) => r && r.ok).length, malos = res.filter((r) => r && !r.ok && r.status !== 404 && r.status !== 410);
+  const antes = (await leerEstado(db, "push")) || {};
+  await guardarEstado(db, "push", { ultimo: Date.now(), ok: (antes.ok || 0) + ok, vencidos: (antes.vencidos || 0) + muertos.length,
+    ...(malos.length ? { error: { estado: malos[0].status, t: Date.now() } } : antes.error ? { error: antes.error } : {}) });
+  return ok;
+}
+// Lo que muestra la notificación: el celular lo pide al recibirla (hasta 6; después se borran)
+async function mensajesPush(db, d) {
+  const ep = String(d.endpoint || "").slice(0, 1000);
+  if (!ep) return { mensajes: [] };
+  const ms = (await db.prepare("SELECT id, titulo, cuerpo, url FROM notif WHERE endpoint = ? AND t > ? ORDER BY id LIMIT 6").bind(ep, Date.now() - 2 * 864e5).all()).results;
+  if (ms.length) await db.prepare(`DELETE FROM notif WHERE id IN (${ms.map(() => "?").join(",")})`).bind(...ms.map((m) => m.id)).run();
+  return { mensajes: ms.map(({ id, ...m }) => m) };
+}
+// Deja en la cola el aviso a las familias de los estudiantes que tienen nota en esa evaluación y aún no se les avisó
+async function encolarAvisosEval(db, ev, notas, avisadosAntes) {
+  const ya = new Set(avisadosAntes ? JSON.parse(avisadosAntes) : []), nuevos = Object.keys(notas).filter((r) => notas[r] && !ya.has(r));
+  if (!nuevos.length) return 0;
+  const t = Date.now(), ops = nuevos.map((r) => db.prepare("INSERT INTO avisos_eval (rut, ev, t) VALUES (?1, ?2, ?3) ON CONFLICT(rut, ev) DO UPDATE SET t = ?3").bind(r, ev, t));
+  ops.push(db.prepare("UPDATE evaluaciones SET avisados = ? WHERE id = ?").bind(JSON.stringify([...ya, ...nuevos]), ev));
+  for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
+  return nuevos.length;
+}
+const horaDeChile = (t) => +new Intl.DateTimeFormat("en", { timeZone: "America/Santiago", hour: "numeric", hourCycle: "h23" }).format(new Date(t));
+/* Cada minuto: los estudiantes con notas nuevas desde hace 3 minutos o más (sin otra nueva en esos 3 minutos) reciben
+   un solo aviso, a su celular y al del apoderado, con las asignaturas y evaluaciones, nunca la nota. De noche (21:00 a
+   8:00 de Chile) esperan a la mañana. */
+async function avisarNotasFamilias(db, ahora) {
+  const hora = horaDeChile(ahora);
+  if (hora < 8 || hora >= 21) return 0;
+  const listos = (await db.prepare("SELECT rut FROM avisos_eval GROUP BY rut HAVING MAX(t) <= ? LIMIT 40").bind(ahora - 3 * 60e3).all()).results.map((r) => r.rut);
+  let n = 0;
+  for (const rut of listos) {
+    const filas = (await db.prepare("SELECT a.ev, e.asignatura, e.titulo, e.notas FROM avisos_eval a LEFT JOIN evaluaciones e ON e.id = a.ev WHERE a.rut = ? ORDER BY a.t").bind(rut).all()).results
+      .filter((f) => f.asignatura && JSON.parse(f.notas || "{}")[rut]);
+    await db.prepare("DELETE FROM avisos_eval WHERE rut = ?").bind(rut).run();
+    const est = await db.prepare("SELECT nombre FROM estudiantes WHERE rut = ?").bind(rut).first();
+    if (!filas.length || !est) continue;
+    const eps = await endpointsDe(db, [rut]);
+    if (!eps.length) continue;
+    const porAsig = new Map();
+    filas.forEach((f) => porAsig.set(f.asignatura, [...(porAsig.get(f.asignatura) || []), f.titulo]));
+    let lista = [...porAsig].map(([a, ts]) => `${a} (${ts.join(", ")})`).join("; ");
+    if (lista.length > 120) lista = [...porAsig].map(([a, ts]) => `${a}${ts.length > 1 ? ` (${ts.length})` : ""}`).join(", ");
+    if (lista.length > 120) lista = lista.slice(0, 117) + "…";
+    await encolarMensajes(db, eps.map((ep) => [ep, filas.length === 1 ? "Nota nueva" : "Notas nuevas", `${primerNombre(est.nombre)}: ${lista}. ${filas.length === 1 ? "Mírala" : "Míralas"} en la app.`]), "/app/#notas");
+    n++;
+  }
+  return n;
+}
+const MESES_TXT = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const DIAS_TXT = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const diaTexto = (f) => { const [y, m, d] = f.split("-").map(Number); return `${DIAS_TXT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} de ${MESES_TXT[m - 1]}`; };
+// Fecha nueva (o cambiada) en la agenda de un curso: aviso a los celulares del curso
+async function avisarFecha(db, f, cambio, cursos) {
+  const mo = (await cargarColegio(db)).modulos;
+  if (!mo.app || !mo.agenda || f.fecha < hoyChile()) return {};
+  const eps = await endpointsDeCursos(db, cursos);
+  const titulo = ((cambio ? "Cambió una fecha · " : "Nueva fecha · ") + cursos.join(", ")).slice(0, 80);
+  await encolarMensajes(db, eps.map((ep) => [ep, titulo, `${f.titulo} · ${diaTexto(f.fecha)}${f.hora ? ", " + f.hora : ""}`]), "/app/#agenda");
+  return { celulares: eps.length };
+}
+// La tarde anterior (desde las 18:00 de Chile): las pruebas, entregas y actividades de mañana de cada curso. Una vez al día.
+async function recordatoriosManana(db, ahora) {
+  const hora = horaDeChile(ahora);
+  if (hora < 18 || hora >= 22) return 0;
+  const manana = new Intl.DateTimeFormat("sv", { timeZone: "America/Santiago" }).format(new Date(ahora + 864e5));
+  const antes = await leerEstado(db, "recordatorio");
+  if (antes && antes.dia === manana) return 0;
+  // Solo una llamada lo arma aunque lleguen dos juntas
+  const w = await db.prepare("INSERT INTO estado (k, v) VALUES ('recordatorio', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1 WHERE v = ?2").bind(JSON.stringify({ dia: manana }), antes ? JSON.stringify(antes) : "").run();
+  if (!w.meta.changes) return 0;
+  const fechas = (await db.prepare("SELECT curso, titulo, hora FROM fechas_curso WHERE fecha = ? ORDER BY hora, id").bind(manana).all()).results;
+  const porCurso = new Map();
+  fechas.forEach((f) => porCurso.set(f.curso, [...(porCurso.get(f.curso) || []), f.titulo + (f.hora ? ` (${f.hora})` : "")]));
+  let n = 0;
+  for (const [curso, l] of porCurso) {
+    const eps = await endpointsDeCursos(db, [curso]);
+    await encolarMensajes(db, eps.map((ep) => [ep, l.length === 1 ? `Mañana: ${l[0]}` : `Mañana en ${curso}`, l.length === 1 ? `${curso} · revisa la agenda en la app.` : l.join(" · ")]), "/app/#agenda");
+    n += eps.length;
+  }
+  return n;
+}
+async function tareasApp(db, cuando) {
+  const mo = (await cargarColegio(db)).modulos;
+  if (!mo.app || ENV.SUSPENDIDO === "1") return;
+  if (mo.appNotas && mo.notas) await avisarNotasFamilias(db, cuando).catch((e) => console.log("notas", e && e.message));
+  if (mo.agenda) await recordatoriosManana(db, cuando).catch((e) => console.log("recordatorios", e && e.message));
+  await vaciarCola(db, 250).catch((e) => console.log("cola", e && e.message));
+}
+
+/* ---------- La app con el nombre, el color y el ícono del colegio ---------- */
+async function manifiestoApp(db, env) {
+  const c = await cargarColegio(db, env), ic = await leerEstado(db, "iconos"), v = ic ? ic.v : "base";
+  const corto = c.corto || c.nombre;
+  return { name: c.nombre, short_name: corto.length > 14 ? corto.slice(0, 14).trim() : corto, description: `Notas, agenda y avisos de ${c.nombre}.`,
+    id: "/app/", start_url: "/app/", scope: "/app/", display: "standalone", lang: "es-CL", background_color: "#f4f5f7", theme_color: "#ffffff",
+    icons: [{ src: `/icono/192.png?v=${v}`, sizes: "192x192", type: "image/png", purpose: "any" }, { src: `/icono/512.png?v=${v}`, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: `/icono/512.png?v=${v}`, sizes: "512x512", type: "image/png", purpose: "maskable" }] };
+}
+async function iconoApp(db, env, req, tam) {
+  const ic = await leerEstado(db, "iconos"), m = ic && /^data:image\/png;base64,(.+)$/.exec(ic["i" + tam] || "");
+  if (m) return new Response(Uint8Array.from(atob(m[1]), (x) => x.charCodeAt(0)), { headers: { ...CABECERAS, "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
+  // Sin logo: el ícono genérico
+  if (env.ASSETS) return env.ASSETS.fetch(new Request(new URL(`/app/icono-${tam}.png`, req.url)));
+  return new Response("Sin ícono", { status: 404, headers: CABECERAS });
 }
 
 /* ---------- Lo que la intranet necesita saber del colegio al abrir (público, sin datos personales) ---------- */
@@ -1263,12 +1905,21 @@ async function configPublica(db, env) {
 }
 async function huellaCorta(s) { return hexDe(await crypto.subtle.digest("SHA-256", texto(s))).slice(0, 10); }
 
-/* ---------- Copia diaria y limpieza (cada 5 minutos; la copia corre de 3 a 4 de la mañana de Chile) ---------- */
+/* ---------- Cada minuto: notificaciones de la app; la copia diaria corre de 3 a 4 de la mañana de Chile y la limpieza,
+   una vez al día ---------- */
 async function tareas(db, cuando) {
+  cuando = cuando || Date.now();
+  await tareasApp(db, cuando).catch((e) => console.log("app", e && e.message));
   await respaldoDiario(db, cuando).catch(() => 0);
-  const t = new Date(cuando || Date.now());
-  if (t.getUTCMinutes() < 5 && t.getUTCHours() === 9) {
+  const t = new Date(cuando), dia = t.toISOString().slice(0, 10), lim = await leerEstado(db, "limpieza").catch(() => null);
+  if (t.getUTCHours() >= 9 && (!lim || lim.dia !== dia)) {
+    await guardarEstado(db, "limpieza", { dia });
     await db.batch([
+      db.prepare("DELETE FROM notif WHERE t < ?").bind(Date.now() - 3 * 864e5),
+      db.prepare("DELETE FROM cola_push WHERE t < ?").bind(Date.now() - 3 * 864e5),
+      db.prepare("DELETE FROM avisos_eval WHERE t < ?").bind(Date.now() - 3 * 864e5),
+      db.prepare("DELETE FROM avisos WHERE t < ?").bind(Date.now() - 730 * 864e5),
+      db.prepare("DELETE FROM intentos WHERE (ip LIKE 'app|%' OR ip LIKE 'apprut|%' OR ip LIKE 'prueba|%') AND ip NOT LIKE ? AND hasta < ?").bind("%|" + hoyChile(), Date.now()),
       db.prepare("DELETE FROM historial_docente WHERE t < ?").bind(Date.now() - 120 * 864e5),
       db.prepare("DELETE FROM pines WHERE t < ?").bind(Date.now() - 400 * 864e5),
       db.prepare("DELETE FROM envios_codigo WHERE t < ?").bind(Date.now() - 864e5),
@@ -1281,15 +1932,16 @@ async function tareas(db, cuando) {
 const RUTAS_SUSPENDIDO = ["/curso/codigo", "/curso/verificar", "/curso/entrar", "/curso/clave", "/curso/pin/entrar", "/curso/yo", "/colegio/datos", "/colegio/respaldo", "/colegio/registro"];
 const CABECERAS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" };
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    ENV = env;
     const url = new URL(req.url);
     // Solo la propia página usa el servidor: no se responde a otros sitios
     const o = req.headers.get("Origin");
     if (req.method === "POST" && o && o !== url.origin && !(env.ORIGEN_PRUEBAS && o === env.ORIGEN_PRUEBAS)) return respuesta({ error: "Origen no permitido" }, "", 403);
     const origen = o && env.ORIGEN_PRUEBAS && o === env.ORIGEN_PRUEBAS ? o : "";
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: origen ? { "Access-Control-Allow-Origin": origen, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", Vary: "Origin" } : {} });
-    if (url.pathname === "/" ) return Response.redirect(url.origin + "/intranet/", 302);
-    const api = url.pathname === "/config" || url.pathname === "/logo" || url.pathname === "/estado" || /^\/(curso|colegio|panel)\//.test(url.pathname);
+    const icono = /^\/icono\/(180|192|512)\.png$/.exec(url.pathname);
+    const api = ["/config", "/logo", "/estado", "/app/manifest.webmanifest"].includes(url.pathname) || !!icono || /^\/(curso|colegio|panel|familia|direccion|push)\//.test(url.pathname);
     if (!api) {
       if (env.ASSETS) return env.ASSETS.fetch(req);
       return new Response("No encontrado", { status: 404 });
@@ -1299,7 +1951,11 @@ export default {
     try {
       await preparar(db, env);
       await cargarAjustes(db);
-      if (url.pathname === "/estado") return respuesta({ ok: true, version: VERSION, suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()) }, origen);
+      if (url.pathname === "/estado") return respuesta({ ok: true, version: VERSION, suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()),
+        app: !!(await cargarColegio(db, env)).modulos.app, plan: conApp(env) ? "completo" : "intranet" }, origen);
+      if (url.pathname === "/app/manifest.webmanifest") return new Response(JSON.stringify(await manifiestoApp(db, env)), { headers: { ...CABECERAS, "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-cache" } });
+      if (icono) return iconoApp(db, env, req, icono[1]);
+      if (url.pathname === "/push/clave") return respuesta({ clave: (await llavesPush(db)).publica }, origen);
       if (url.pathname === "/config") return respuesta(await configPublica(db, env), origen);
       if (url.pathname === "/logo") {
         const c = await cargarColegio(db, env), m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(c.logo || "");
@@ -1309,9 +1965,13 @@ export default {
       if (req.method !== "POST") return respuesta({ error: "Usa POST." }, origen, 405);
       // Servicio suspendido (variable SUSPENDIDO = "1"): solo se puede entrar y descargar el respaldo del colegio
       if (env.SUSPENDIDO === "1" && !RUTAS_SUSPENDIDO.includes(url.pathname))
-        return respuesta({ error: "La intranet de tu colegio está suspendida. La administración del colegio puede descargar el respaldo de sus datos en «Administración del colegio» › «Respaldo».", suspendida: true }, origen, 503);
+        return respuesta({ error: url.pathname.startsWith("/familia/") || url.pathname.startsWith("/push/") ? "La app del colegio no está disponible por ahora." : "La intranet de tu colegio está suspendida. La administración del colegio puede descargar el respaldo de sus datos en «Administración del colegio» › «Respaldo».", suspendida: true }, origen, 503);
       let r;
+      HAY_ENVIOS = false;
       if (url.pathname.startsWith("/curso/")) r = await rutaCurso(db, env, req, url);
+      else if (url.pathname.startsWith("/familia/")) r = await rutaFamilia(db, req, url);
+      else if (url.pathname.startsWith("/direccion/")) r = await rutaDireccion(db, req, url);
+      else if (url.pathname === "/push/mensajes") r = await mensajesPush(db, await req.json().catch(() => ({})));
       else if (url.pathname.startsWith("/colegio/")) r = await adminColegio(db, env, req, url);
       else if (url.pathname === "/panel/evaluaciones" || url.pathname.startsWith("/panel/evaluaciones/")) {
         // «Notas de todos los cursos»: la sesión de una cuenta con «Administración»
@@ -1322,6 +1982,8 @@ export default {
         else if (!(await moduloActivo(db, "notas"))) r = { error: "Las notas no están activas en tu colegio.", estado: 403, apagada: true };
         else r = await evaluacionesPanel(db, url.pathname, await req.json().catch(() => ({})));
       } else r = { error: "No encontrado", estado: 404 };
+      // Avisos recién dejados en la cola (un aviso del colegio, una fecha nueva, una falta grave): salen después de responder
+      if (HAY_ENVIOS && ctx && ctx.waitUntil) { HAY_ENVIOS = false; ctx.waitUntil(vaciarCola(db, 100).catch(() => 0)); }
       const { estado, ...datos } = r || {};
       return respuesta(datos, origen, estado || 200);
     } catch (e) {
@@ -1331,6 +1993,7 @@ export default {
   },
   async scheduled(evento, env, ctx) {
     if (!env.DB) return;
-    ctx.waitUntil((async () => { await preparar(env.DB, env); await tareas(env.DB, evento.scheduledTime); })());
+    ENV = env;
+    ctx.waitUntil((async () => { await preparar(env.DB, env); await cargarAjustes(env.DB); await tareas(env.DB, evento.scheduledTime); })());
   },
 };

@@ -5,6 +5,8 @@
   "database_id": "lo-llena-nuevo-colegio",
   "url": "",
   "estado": "activo",
+  "app": true,
+  "color": "#22577a",
   "plan": "hasta 300 estudiantes",
   "alta": "2027-03-01"
 }

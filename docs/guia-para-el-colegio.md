@@ -1,4 +1,4 @@
-# Guía para dejar lista la intranet del colegio
+# Guía para dejar lista la intranet y la app del colegio
 
 *Para la persona del colegio que tiene permiso de «Administración».*
 
@@ -14,7 +14,8 @@ En **Inicio** verás la lista «Para dejar lista la intranet». Cada paso queda 
 ## 1. Colegio
 
 - **Datos básicos:** nombre, logo (PNG o JPG, idealmente cuadrado) y color principal.
-- **Módulos:** solo aparecen los que marques.
+- **Módulos:** solo aparecen los que marques. Los de la intranet y los de la app van en grupos separados.
+- **Ícono de la app:** sale solo del logo. Al guardar, la app de las familias usa tu logo en la pantalla del celular.
 - **Anotaciones:** el cargo y los correos que reciben las faltas graves y gravísimas (hasta 6). Por ejemplo, Inspectoría General o Convivencia Escolar.
 - **Notas:** el peso de las notas de proceso (el producto vale el resto) y el día en que empieza el 2° semestre.
 
@@ -42,14 +43,16 @@ Sube un Excel o CSV con una fila de títulos. Las columnas pueden ir en cualquie
 
 Sube un Excel con **una fila por profesor y curso**:
 
-| Correo | Nombre | Curso | Asignaturas | Administración |
-|---|---|---|---|---|
-| profe@colegio.cl | Nombre Apellido | 7° básico A | Matemática | |
-| profe@colegio.cl | Nombre Apellido | 8° básico A | Matemática, Ciencias Naturales | |
-| utp@colegio.cl | Nombre Apellido | | | Sí |
+| Correo | Nombre | Curso | Asignaturas | Administración | Directivo |
+|---|---|---|---|---|---|
+| profe@colegio.cl | Nombre Apellido | 7° básico A | Matemática | | |
+| profe@colegio.cl | Nombre Apellido | 8° básico A | Matemática, Ciencias Naturales | | |
+| utp@colegio.cl | Nombre Apellido | | | Sí | |
+| inspectoria@colegio.cl | Nombre Apellido | | | | Sí |
 
 - **Asignaturas vacías:** el profesor puede poner notas en todas las asignaturas de ese curso.
 - **«Administración» = Sí:** da acceso a esta página y a «Notas de todos los cursos». Dáselo solo a quien corresponda.
+- **«Directivo» = Sí** (solo con la app): en la app ve el resumen de todos los cursos y publica avisos a todo el colegio, sin entrar a esta página. Quien tiene «Administración» ya lo tiene.
 - **Para invitar:** usa **«Invitar»** o **«Invitar a todos»**. A cada profesor le llega un correo con el enlace y los pasos para entrar.
 
 ## 5. Reglamento
@@ -63,7 +66,27 @@ Las faltas que salen como botones en «Anotaciones» vienen con un **ejemplo**. 
 
 Puedes pegar las faltas directo desde Excel.
 
-## 6. Respaldo
+## 6. App para familias (si tu plan la incluye)
+
+La app está en la misma dirección, terminada en `/app/`. No se descarga de ninguna tienda: se abre en el navegador del celular y se agrega a la pantalla de inicio.
+
+**Qué ven las familias:** las notas apenas el profesor las anota en la intranet, con los promedios; la agenda de pruebas del curso; los avisos del colegio y, si lo activas en «Colegio», las faltas graves y gravísimas (sin lo que escribió el profesor). Si activan los avisos, les llega una notificación al celular. **La notificación nunca dice la nota.**
+
+**Para empezar:**
+1. En «Colegio», revisa que «App para familias» esté marcada. Decide si los estudiantes también entran («Los estudiantes también entran a la app») y si las familias ven las anotaciones.
+2. En la pestaña **App**, abre un curso. Los códigos se crean solos: uno para el apoderado y, si lo activaste, otro para el estudiante.
+3. Toca **«Imprimir las hojas del curso»**. Salen seis por página (carta u oficio), para recortar. Cada hoja trae la dirección de la app, el código y los pasos.
+4. Entrégalas en la reunión de apoderados o con la libreta. Cada familia recibe solo la suya.
+
+**Si una familia pierde su hoja** o cambia el apoderado: toca «Cambiar» junto a su código e imprime su hoja nueva. El código anterior deja de servir.
+
+**Los profesores no hacen nada distinto:** lo que anotan en la intranet aparece en la app. Al guardar una evaluación, las familias reciben el aviso unos minutos después, entre 8:00 y 21:00. Si un profesor anotó notas antes de que encendieras la app, en su curso le aparece «Avisar a las familias».
+
+**Avisos del colegio:** los directivos los publican desde la app (entrando con su correo, en «¿Trabajas en el colegio?»). El profesor o la profesora jefe puede publicar avisos a su curso.
+
+**En la pestaña App** ves cuántas familias entraron y cuántos celulares tienen los avisos activados, por curso.
+
+## 7. Respaldo
 
 - **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas.
 - En la misma pestaña está el **registro** de todo lo que cambió la administración.
@@ -77,6 +100,14 @@ Toca «Primera vez u olvidé mi contraseña» y crea una nueva con el código qu
 - Revisa la carpeta de spam.
 - Revisa que su correo esté bien escrito en «Profesores».
 - Solo se puede pedir un código por minuto.
+
+**Una familia no recibe las notificaciones.**
+- En Android, que abra la app y toque «Activar avisos». Si dice que están bloqueados, que permita las notificaciones del sitio en los ajustes del navegador.
+- En iPhone (iOS 16.4 o más nuevo), primero tiene que tocar Compartir › «Agregar a inicio» y abrir la app desde ese ícono. Ahí aparece «Activar avisos».
+- En «Ajustes» de la app está «Enviar una prueba», para revisar que lleguen.
+
+**Una familia tiene dos hijos en el colegio.**
+Entra con el primero y, en «Ajustes», toca «Agregar otro estudiante» con el RUT y el código del segundo.
 
 **¿Puedo usarla en el celular?**
 Sí. Desde el menú del navegador, toca «Agregar a la pantalla de inicio» y queda como una app. En un equipo propio se puede crear un PIN de 4 números para entrar más rápido.

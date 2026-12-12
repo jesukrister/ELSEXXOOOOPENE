@@ -1,8 +1,9 @@
-// La intranet completa en tu computador, sin Cloudflare: para probar cambios o mostrarla a un colegio.
+// La intranet, la administración y la app completas en tu computador, sin Cloudflare: para probar cambios o mostrarlas
+// a un colegio.
 // Los correos no salen: el código para entrar aparece aquí, en la consola.
 //
 //   node scripts/local.mjs                 colegio vacío (entra con admin@colegio.test)
-//   node scripts/local.mjs --demo          «Colegio Demostración» con cursos, profesores y notas inventadas
+//   node scripts/local.mjs --demo          «Colegio Demostración» con cursos, profesores, notas, agenda y avisos inventados
 //   node scripts/local.mjs --puerto 8790   otro puerto
 //   node scripts/local.mjs --borrar        empieza de cero (borra .local/)
 // Los datos quedan en .local/ (no se sube a GitHub).
@@ -32,7 +33,7 @@ const DB = { prepare: (s) => stmt(s), batch: (l) => { sq.exec("BEGIN"); let out;
 
 // Correo de mentira: el código se muestra en la consola
 const CORREO = "http://correo.local/exec";
-let ultimoCodigo = null, callado = false;
+let ultimoCodigo = null, callado = false, demoFamilia = null;
 const fetchReal = globalThis.fetch;
 globalThis.fetch = async (u, o = {}) => {
   if (String(u) === CORREO) {
@@ -83,7 +84,7 @@ async function llenarDemo() {
   await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Demostración", corto: "Demostración", color: "#22577a", cursos: CURSOS.map((n) => ({ nombre: n, asignaturas: [] })), encargado: "Inspectoría General", avisar: ["inspectoria@demo.test"] } });
   const filas = [];
   let k = 0;
-  for (const curso of CURSOS) for (let i = 0; i < 28; i++, k++) filas.push({ rut: `${23000000 + k}-${dv(23000000 + k)}`, nombre: `${APE[(k * 7) % 20]} ${APE[(k * 3 + 5) % 20]} ${NOM[(k * 11) % 30]}`, curso });
+  for (const curso of CURSOS) for (let i = 0; i < 28; i++, k++) filas.push({ rut: `${23000000 + k}-${dv(23000000 + k)}`, nombre: `${APE[(k * 7) % 20]} ${APE[(k * 3 + 5) % 20]}, ${NOM[(k * 11) % 30]}`, curso });
   await api("/colegio/estudiantes/importar", { sesion: adm, filas, guardar: true });
   const PROFES = [["lenguaje@demo.test", "Paula Lenguaje Demo", "Lenguaje y Comunicación"], ["matematica@demo.test", "Jorge Matemática Demo", "Matemática"], ["historia@demo.test", "Marcela Historia Demo", "Historia, Geografía y Ciencias Sociales"], ["ciencias@demo.test", "Andrés Ciencias Demo", "Ciencias Naturales"], ["ingles@demo.test", "Claudia Inglés Demo", "Inglés"]];
   await api("/colegio/profesores/importar", { sesion: adm, guardar: true, profesores: PROFES.map(([correo, nombre, asig]) => ({ correo, nombre, cursos: CURSOS, asignaturas: Object.fromEntries(CURSOS.map((c) => [c, [asig]])) })) });
@@ -99,6 +100,15 @@ async function llenarDemo() {
           notas: Object.fromEntries(ids.map((id, i) => [id, (3.6 + ((i * 7 + n * 5 + correo.length) % 34) / 10).toFixed(1)])) });
     }
   }
+  // App: fechas próximas, un aviso del colegio y los códigos de 7° básico A
+  const enDias = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  for (const [i, [correo, , asig]] of PROFES.entries()) {
+    const s = await entrar(correo, "Demo.2026!");
+    for (const curso of CURSOS) await api("/curso/fecha", { sesion: s, fecha: { curso, fecha: enDias(2 + i * 3), hora: "08:00", titulo: `Prueba de ${asig.split(",")[0]}`, tipo: "prueba", asignatura: asig } });
+  }
+  await api("/direccion/aviso", { sesion: adm, aviso: { titulo: "Reunión de apoderados", texto: "El jueves a las 19:00 en la sala de cada curso. Les esperamos.", nivel: "importante", cursos: [], notificar: false } });
+  const cods = await api("/colegio/app/codigos", { sesion: adm, curso: "7° básico A" });
+  if (cods.estudiantes && cods.estudiantes[0]) demoFamilia = { rut: cods.estudiantes[0].rut, codigo: cods.estudiantes[0].apo.codigo };
   console.log("  Listo.");
 }
 
@@ -117,6 +127,7 @@ servidor.listen(PUERTO, async () => {
   console.log(`
   Intranet:        ${ORIGEN}/intranet/
   Administración:  ${ORIGEN}/admin/
+  App familias:    ${ORIGEN}/app/${demoFamilia ? `   (apoderado de prueba: RUT ${demoFamilia.rut}, código ${demoFamilia.codigo})` : ""}
   ${a.demo ? `Entra como direccion@demo.test (o lenguaje@, matematica@, historia@, ciencias@, ingles@demo.test)
   con la contraseña Demo.2026!` : `Primera vez: entra con admin@colegio.test y toca «Primera vez u olvidé mi contraseña».
   El código aparece aquí.`}

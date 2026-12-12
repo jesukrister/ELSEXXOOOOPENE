@@ -1,0 +1,48 @@
+# Suspender un colegio (por ejemplo, si no pagó) o reactivarlo: Actions › Suspender o reactivar un colegio › Run workflow.
+# Suspendido, nadie entra pero los datos se guardan (y la administración puede descargar el respaldo).
+# Cambia el «estado» de su ficha, publica solo ese colegio y guarda la ficha en el repositorio.
+# Secretos del repositorio: CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID.
+name: Suspender o reactivar un colegio
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Nombre corto del colegio (el de su ficha en colegios/), ej.: colegio-los-andes"
+        required: true
+      accion:
+        description: "Qué hacer"
+        type: choice
+        options:
+          - "Suspender"
+          - "Reactivar"
+permissions:
+  contents: write
+concurrency:
+  group: actualizar-colegios
+  cancel-in-progress: false
+jobs:
+  cambiar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Cambiar y publicar
+        run: node scripts/suspender.mjs
+        env:
+          SLUG: ${{ inputs.slug }}
+          ACCION: ${{ inputs.accion }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Guardar la ficha
+        env:
+          SLUG: ${{ inputs.slug }}
+          ACCION: ${{ inputs.accion }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "colegios/${SLUG}.json"
+          git commit -m "${ACCION}: ${SLUG}" || echo "Sin cambios"
+          git push
