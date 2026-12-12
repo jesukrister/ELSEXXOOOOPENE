@@ -6,10 +6,13 @@
 //   node scripts/local.mjs --demo          «Colegio Demostración» con cursos, profesores, notas, agenda y avisos inventados
 //   node scripts/local.mjs --puerto 8790   otro puerto
 //   node scripts/local.mjs --borrar        empieza de cero (borra .local/)
+//   node scripts/local.mjs --abrir         abre el navegador cuando está lista
+// En Windows basta con hacer doble clic en probar-en-mi-computador.bat (no necesita npm install).
 // Los datos quedan en .local/ (no se sube a GitHub).
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { argumentos, RAIZ } from "./comun.mjs";
 
@@ -108,7 +111,10 @@ async function llenarDemo() {
   }
   await api("/direccion/aviso", { sesion: adm, aviso: { titulo: "Reunión de apoderados", texto: "El jueves a las 19:00 en la sala de cada curso. Les esperamos.", nivel: "importante", cursos: [], notificar: false } });
   const cods = await api("/colegio/app/codigos", { sesion: adm, curso: "7° básico A" });
-  if (cods.estudiantes && cods.estudiantes[0]) demoFamilia = { rut: cods.estudiantes[0].rut, codigo: cods.estudiantes[0].apo.codigo };
+  if (cods.estudiantes && cods.estudiantes[0]) {
+    demoFamilia = { rut: cods.estudiantes[0].rut, codigo: cods.estudiantes[0].apo.codigo };
+    fs.writeFileSync(path.join(CARPETA, "demo-familia.json"), JSON.stringify(demoFamilia));
+  }
   console.log("  Listo.");
 }
 
@@ -124,6 +130,7 @@ const servidor = http.createServer(async (req, res) => {
 });
 servidor.listen(PUERTO, async () => {
   if (a.demo && nueva) { callado = true; await llenarDemo(); callado = false; }
+  else if (a.demo) { try { demoFamilia = JSON.parse(fs.readFileSync(path.join(CARPETA, "demo-familia.json"), "utf8")); } catch (e) { /* demo antigua: sin código guardado */ } }
   console.log(`
   Intranet:        ${ORIGEN}/intranet/
   Administración:  ${ORIGEN}/admin/
@@ -131,6 +138,15 @@ servidor.listen(PUERTO, async () => {
   ${a.demo ? `Entra como direccion@demo.test (o lenguaje@, matematica@, historia@, ciencias@, ingles@demo.test)
   con la contraseña Demo.2026!` : `Primera vez: entra con admin@colegio.test y toca «Primera vez u olvidé mi contraseña».
   El código aparece aquí.`}
-  Para cerrar: Ctrl+C
+  Para cerrar: Ctrl+C (o cierra esta ventana)
 `);
+  if (a.abrir) {
+    const url = ORIGEN + "/";
+    const [cmd, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+    try { spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => null).unref(); } catch (e) { /* sin navegador: se abre a mano */ }
+  }
+});
+servidor.on("error", (e) => {
+  console.error(e && e.code === "EADDRINUSE" ? `\n  ✗ El puerto ${PUERTO} está ocupado (¿ya la tienes abierta en otra ventana?). Ciérrala o usa --puerto 8790.\n` : String(e));
+  process.exit(1);
 });

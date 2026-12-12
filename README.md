@@ -34,11 +34,14 @@ Una intranet para profesores y una app para familias y directivos, que se instal
 
 ## 1. Probarla en tu computador (sin Cloudflare)
 
-Necesitas Node.js 22 o más nuevo ([nodejs.org](https://nodejs.org), versión LTS).
+Necesitas Node.js 22.13 o más nuevo ([nodejs.org](https://nodejs.org), versión LTS). No hace falta XAMPP ni `npm install`: el servidor es JavaScript y corre con Node.
+
+**En Windows:** descarga el proyecto (en GitHub, *Code › Download ZIP*), descomprímelo y haz doble clic en `probar-en-mi-computador.bat`. Se abre sola en el navegador cuando está lista.
+
+**En la terminal**, dentro de la carpeta del proyecto (la que tiene `package.json`):
 
 ```
-npm install
-node scripts/local.mjs --demo
+node scripts/local.mjs --demo --abrir
 ```
 
 Abre `http://localhost:8787/intranet/`. Puedes entrar como `direccion@demo.test` (administración) o `lenguaje@demo.test`, `matematica@demo.test`, etc. La contraseña de todos es `Demo.2026!`. La app está en `http://localhost:8787/app/`: la consola muestra el RUT y el código de un apoderado de prueba, y los directivos entran con su correo en «¿Trabajas en el colegio?». Todos los datos son inventados. Esto sirve para mostrársela a un colegio en una reunión.
