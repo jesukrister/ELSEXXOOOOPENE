@@ -112,6 +112,12 @@ Entra con el primero y, en «Ajustes», toca «Agregar otro estudiante» con el 
 **¿Puedo usarla en el celular?**
 Sí. Desde el menú del navegador, toca «Agregar a la pantalla de inicio» y queda como una app. En un equipo propio se puede crear un PIN de 4 números para entrar más rápido.
 
+**¿Cómo hacen las pruebas y las hojas de respuestas?**
+En el menú, «Pruebas» › «Pruebas y hojas de respuestas» abre CorrigeYa dentro de la intranet. La primera vez, cada profe toca «Conectar». Sus cursos llegan solos, uno por asignatura, con la lista, el N° de lista y quién es PIE, más el nombre y el logo del colegio para el membrete. Desde ahí arma pruebas y guías, imprime las hojas de respuestas y las corrige con la cámara del celular. La intranet nunca le manda el RUT a CorrigeYa, y CorrigeYa no le manda notas ni pruebas a la intranet.
+- Si cambia una lista, cámbiala en la intranet y toca «Traer mis cursos».
+- En un computador compartido, cada profe tiene su CorrigeYa aparte. Para respaldarlo y usarlo en otro equipo, crea una cuenta gratis en CorrigeYa (botón «👤 Entrar»).
+- Si tu colegio no lo usa, apágalo en Administración › Colegio › Módulos.
+
 **¿Reemplaza el libro de clases?**
 No. Es un apoyo. «Pasar al libro de clases» muestra las notas listas para copiarlas al libro oficial.
 

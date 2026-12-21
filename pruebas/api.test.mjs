@@ -148,6 +148,42 @@ prueba("si el colegio no contrató anotaciones, el servidor no las atiende", s =
 prueba("…y la intranet no las muestra", j.anotaciones === false && j.entrevistas === false, { a: j.anotaciones, e: j.entrevistas });
 [s, j] = await api("/colegio/guardar", { sesion: adm, colegio: { modulos: { anotaciones: true, entrevistas: true } } });
 
+console.log("Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet)");
+{
+  let [s1, i1] = await api("/curso/intranet", { sesion: mate });
+  const [, i2] = await api("/curso/intranet", { sesion: jefa });
+  prueba("el módulo parte encendido y la intranet lo muestra", s1 === 200 && i1.pruebas === true && !!i1.corrigeya, { pruebas: i1.pruebas, cy: i1.corrigeya });
+  prueba("cada profe tiene su código de perfil (32 caracteres, firmado)", /^[0-9a-f]{32}$/.test(i1.corrigeya.perfil) && /^[0-9a-f]{32}$/.test(i2.corrigeya.perfil) && i1.corrigeya.perfil !== i2.corrigeya.perfil, [i1.corrigeya, i2.corrigeya]);
+  const [, i3] = await api("/curso/intranet", { sesion: mate });
+  prueba("el código de perfil no cambia entre visitas", i3.corrigeya.perfil === i1.corrigeya.perfil);
+  const [, c7] = await api("/curso/intranet/curso", { sesion: jefa, curso: "7° básico A" });
+  const [pieId, difId] = [c7.estudiantes[1].id, c7.estudiantes[2].id];
+  let [sa, ja] = await api("/curso/intranet/apoyo", { sesion: jefa, curso: "7° básico A", id: pieId, tipos: ["PIE"], medidas: ["Más tiempo en las evaluaciones"] });
+  prueba("la jefa anota un estudiante PIE", sa === 200 && ja.ok, ja);
+  [sa, ja] = await api("/curso/intranet/apoyo", { sesion: jefa, curso: "7° básico A", id: difId, tipos: ["Evaluación diferenciada"] });
+  const [sc, cy] = await api("/curso/intranet/corrigeya", { sesion: mate });
+  prueba("CorrigeYa recibe el colegio, el logo y el profe", sc === 200 && cy.colegio.nombre === "Colegio Ejemplo del Valle" && cy.colegio.logo.startsWith("data:image/png;base64,") && cy.profesor.nombre === "Jorge Matemática Prueba" && cy.anio === i1.anio, { colegio: cy.colegio && cy.colegio.nombre, profe: cy.profesor });
+  prueba("…sus cursos en el orden del colegio, con sus asignaturas", JSON.stringify(cy.cursos.map((c) => [c.curso, c.asignaturas])) === JSON.stringify([["7° básico A", ["Matemática"]], ["2° medio A", ["Matemática"]]]), cy.cursos.map((c) => [c.curso, c.asignaturas]));
+  const k7 = cy.cursos[0];
+  prueba("…la lista en el orden de la intranet, con N° de lista desde el 1", k7.estudiantes.length === c7.estudiantes.length && k7.estudiantes.every((e, i) => e.n === i + 1 && e.nombre === c7.estudiantes[i].nombre), k7.estudiantes.slice(0, 3));
+  prueba("…PIE solo para quien tiene PIE o PACI (la evaluación diferenciada no)", k7.estudiantes.filter((e) => e.pie).map((e) => e.n).join() === "2", k7.estudiantes.filter((e) => e.pie));
+  prueba("…nunca el RUT, el correo ni el detalle de los apoyos", !/\d{6,8}-[\dkK]/.test(JSON.stringify(cy)) && !JSON.stringify(cy).includes("@") && !JSON.stringify(cy).includes("Más tiempo"), JSON.stringify(cy).slice(0, 200));
+  const [, cj] = await api("/curso/intranet/corrigeya", { sesion: jefa });
+  prueba("cada profe recibe solo sus cursos", JSON.stringify(cj.cursos.map((c) => [c.curso, c.asignaturas])) === JSON.stringify([["7° básico A", ["Lenguaje y Comunicación"]]]), cj.cursos.map((c) => c.curso));
+  const [sx] = await api("/curso/intranet/corrigeya", { sesion: "inventada" });
+  prueba("sin sesión no hay datos para CorrigeYa", sx === 401);
+  const pagina = await (await w.fetch(new Request(ORIGEN + "/intranet/"), env)).text();
+  prueba("la intranet solo deja abrir corrigeya.cl en un recuadro", pagina.includes("frame-src https://corrigeya.cl;") && pagina.includes('id="inCy"'));
+  await api("/colegio/guardar", { sesion: adm, colegio: { modulos: { pruebas: false } } });
+  [s1, i1] = await api("/curso/intranet", { sesion: mate });
+  prueba("apagado: la intranet no lo muestra", i1.pruebas === false && !i1.corrigeya, { pruebas: i1.pruebas, cy: i1.corrigeya });
+  const [so, jo] = await api("/curso/intranet/corrigeya", { sesion: mate });
+  prueba("apagado: el servidor no entrega los datos", so === 403 && /no están activas/.test(jo.error), jo);
+  await api("/colegio/guardar", { sesion: adm, colegio: { modulos: { pruebas: true } } });
+  await api("/curso/intranet/apoyo/borrar", { sesion: jefa, curso: "7° básico A", id: pieId });
+  await api("/curso/intranet/apoyo/borrar", { sesion: jefa, curso: "7° básico A", id: difId });
+}
+
 console.log("PIN y sesión");
 [s, j] = await api("/curso/pin/crear", { sesion: mate, pin: "4826" });
 prueba("crear un PIN en un equipo", s === 200 && j.ok && j.equipo, j);

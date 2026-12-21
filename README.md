@@ -9,6 +9,7 @@ Una intranet para profesores y una app para familias y directivos, que se instal
 - Anotaciones con el reglamento de cada colegio. Las faltas graves se avisan por correo.
 - Registro de entrevistas, agenda de pruebas y guardado automático en el equipo.
 - PIN por equipo y copias de seguridad automáticas (antes de cada cambio y todas las noches).
+- **Pruebas y hojas de respuestas** (módulo «pruebas», encendido de partida): CorrigeYa dentro de la intranet. Cada profe arma pruebas y guías con el membrete del colegio, imprime las hojas de respuestas y las corrige con la cámara. Sus cursos (uno por asignatura) y las listas con N° de lista y PIE llegan solos desde la intranet, sin RUT. En un computador compartido, cada profe tiene su CorrigeYa aparte.
 - **Administración del colegio** (`/admin/`): datos, logo y color del colegio, módulos contratados, cursos y asignaturas, carga de estudiantes y profesores desde Excel, invitaciones por correo, reglamento, respaldo completo y registro de cambios.
 
 **App del colegio** (`/app/`, plan «Intranet + App»):
@@ -136,6 +137,7 @@ Las notas no se copian a GitHub, a propósito, por privacidad.
 ```
 npm run probar            # servidor y app: colegio inventado de punta a punta
 node pruebas/ui.test.mjs  # navegador: intranet, administración y app (necesita Playwright y Chromium)
+CORRIGEYA=/ruta/a/corrigeya node pruebas/con-corrigeya.mjs  # navegador: CorrigeYa de verdad dentro de la intranet
 ```
 
 ## Costos y precios sugeridos

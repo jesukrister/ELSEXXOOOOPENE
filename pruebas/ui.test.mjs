@@ -300,6 +300,86 @@ te = await p.textContent("body");
 prueba("al abrir un curso ve a sus estudiantes", te.includes(pila), te.slice(0, 300));
 await ctx.close();
 
+console.log("Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet)");
+// Un CorrigeYa de mentira en https://corrigeya.cl/app/: avisa que está listo y devuelve cuántos cursos recibió.
+// (CorrigeYa de verdad se prueba en su propio repositorio.)
+const CY_FALSO = `<!doctype html><meta charset="utf-8"><title>CorrigeYa</title><body>CorrigeYa<script>
+  const q = new URLSearchParams(location.search), o = q.get("intranet");
+  window.recibidos = [];
+  addEventListener("message", (e) => { if (e.origin !== o || e.source !== parent) return; window.recibidos.push(e.data);
+    document.title = "recibido " + window.recibidos.length; parent.postMessage({ tipo: "corrigeya:recibido", v: 1, cursos: e.data.cursos.length }, o); });
+  parent.postMessage({ tipo: "corrigeya:listo", v: 1 }, o);
+</script>`;
+ctx = await contexto({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
+await ctx.route("https://corrigeya.cl/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: CY_FALSO }));
+p = await ctx.newPage(); vigilar(p, "pruebas");
+await p.goto(ORIGEN + "/intranet/");
+await p.waitForSelector("#inCorreo");
+await p.fill("#inCorreo", "mate@colegio-ejemplo.test");
+await p.fill("#inClave", "Prueba.2026x");
+await p.click("#inEntrar button[type=submit]");
+await p.waitForTimeout(1200);
+const despues5 = await p.$("text=Ahora no");
+if (despues5) { await despues5.click(); await p.waitForTimeout(300); }
+prueba("el menú tiene «Pruebas y hojas de respuestas»", (await p.textContent("#inMenu")).includes("Pruebas y hojas de respuestas"));
+await p.click("#inMenu a[href='#v=pruebas']");
+await p.waitForSelector("#inCy iframe");
+const src = await p.getAttribute("#inCy iframe", "src");
+const u = new URL(src);
+prueba("abre corrigeya.cl/app/ con el origen de la intranet y el perfil del profe", u.origin === "https://corrigeya.cl" && u.pathname === "/app/" && u.searchParams.get("intranet") === ORIGEN && /^[0-9a-f]{32}$/.test(u.searchParams.get("perfil") || ""), src);
+const marco = () => p.frames().find((f) => f.url().startsWith("https://corrigeya.cl/"));
+await p.waitForFunction(() => /CorrigeYa/.test((document.getElementById("inCyEstado") || {}).textContent || "") && !/Abriendo/.test(document.getElementById("inCyEstado").textContent), null, { timeout: 8000 }).catch(() => null);
+let rec = await marco().evaluate(() => window.recibidos);
+prueba("la intranet le manda sus cursos a CorrigeYa solo cuando CorrigeYa avisa que está listo", rec.length === 1 && rec[0].tipo === "intranet:datos" && rec[0].v === 1, rec.length);
+prueba("…con el colegio, el profe y la lista (sin RUT)", rec[0].colegio.nombre.startsWith("Colegio Ejemplo del Valle") && /^data:image\/png;base64,/.test(rec[0].colegio.logo || "") && rec[0].profesor.nombre === "Jorge Matemática Prueba" && rec[0].cursos[0].curso === "7° básico A" && rec[0].cursos[0].estudiantes.length === 18 && !/\d{6,8}-[\dkK]/.test(JSON.stringify(rec[0])), { colegio: rec[0].colegio && rec[0].colegio.nombre, profe: rec[0].profesor, n: rec[0].cursos && rec[0].cursos.map((c) => c.curso + ":" + c.estudiantes.length), rut: (JSON.stringify(rec[0]).match(/\d{6,8}-[\dkK]/) || [])[0] });
+prueba("la intranet muestra que los cursos llegaron", /Tu curso está en CorrigeYa/.test(await p.textContent("#inCyEstado")), await p.textContent("#inCyEstado"));
+await foto(p, "50-pruebas-corrigeya");
+await marco().evaluate(() => { window.marca = "sigo aquí"; });
+await p.click("#inMenu a[href='#v=perfil']").catch(async () => { await p.goto(ORIGEN + "/intranet/#v=perfil"); });
+await p.waitForTimeout(400);
+prueba("en otra sección el recuadro se esconde", await p.isHidden("#inCy"));
+await p.goto(ORIGEN + "/intranet/#v=pruebas");
+await p.waitForTimeout(500);
+prueba("al volver, CorrigeYa sigue donde estaba (no se recarga)", (await marco().evaluate(() => window.marca)) === "sigo aquí" && await p.isVisible("#inCy"));
+await p.click("[data-a=cy-actualizar]");
+await p.waitForFunction(() => true);
+await p.waitForTimeout(700);
+rec = await marco().evaluate(() => window.recibidos);
+prueba("«Traer mis cursos» los vuelve a mandar", rec.length === 2, rec.length);
+// Un mensaje que no viene del recuadro de CorrigeYa no hace nada
+await p.evaluate(() => window.postMessage({ tipo: "corrigeya:error", error: "inventado" }, "*"));
+await p.waitForTimeout(200);
+prueba("los mensajes que no vienen de CorrigeYa se ignoran", !/inventado/.test(await p.textContent("#inCyEstado")));
+const ancho5 = await p.evaluate(() => document.documentElement.scrollWidth);
+prueba("sin barra horizontal con CorrigeYa abierto", ancho5 <= 1282, ancho5);
+await p.goto(ORIGEN + "/intranet/#v=perfil");
+await p.waitForTimeout(300);
+await p.click("[data-a=salir]");
+await p.waitForTimeout(500);
+prueba("al cerrar sesión el recuadro de CorrigeYa se quita", (await p.$("#inCy iframe")) === null);
+await ctx.close();
+// Celular
+ctx = await contexto({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await ctx.route("https://corrigeya.cl/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: CY_FALSO }));
+p = await ctx.newPage(); vigilar(p, "pruebas-celular");
+await p.goto(ORIGEN + "/intranet/");
+await p.waitForSelector("#inCorreo");
+await p.fill("#inCorreo", "mate@colegio-ejemplo.test");
+await p.fill("#inClave", "Prueba.2026x");
+await p.click("#inEntrar button[type=submit]");
+await p.waitForTimeout(1200);
+const despues6 = await p.$("text=Ahora no");
+if (despues6) { await despues6.click(); await p.waitForTimeout(300); }
+await p.goto(ORIGEN + "/intranet/#v=pruebas");
+await p.waitForSelector("#inCy iframe");
+await p.waitForTimeout(600);
+await foto(p, "51-celular-pruebas");
+const ancho6 = await p.evaluate(() => document.documentElement.scrollWidth);
+prueba("en el celular, CorrigeYa cabe sin barra horizontal", ancho6 <= 392, ancho6);
+const alto = await p.evaluate(() => document.getElementById("inCy").getBoundingClientRect().height);
+prueba("en el celular el recuadro es alto (casi toda la pantalla)", alto >= 480, alto);
+await ctx.close();
+
 await navegador.close();
 prueba("sin errores de JavaScript en la página", errores.length === 0, errores.slice(0, 6));
 resumen();

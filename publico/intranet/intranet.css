@@ -521,6 +521,7 @@ body.con-menu .barra { padding-left: max(16px, env(safe-area-inset-left)); paddi
 .in-menu__grupo--estudiantes { --g-f: #e9f7ef; --g-t: #15803d; }
 .in-menu__grupo--agenda { --g-f: #fff4e5; --g-t: #b45309; }
 .in-menu__grupo--herramientas { --g-f: #f1edfb; --g-t: #5b3fa8; }
+.in-menu__grupo--pruebas { --g-f: #e6f6f1; --g-t: #0f766e; }
 .in-menu__grupo { margin-top: .3rem; padding-top: .35rem; border-top: 1px solid var(--linea); }
 .in-menu__gcab { display: flex; align-items: center; gap: .7rem; width: 100%; min-height: 2.9rem; padding: .4rem .55rem; border: 0; border-radius: 10px; background: transparent; color: var(--tinta);
   font: inherit; font-size: .95rem; font-weight: 700; text-align: left; cursor: pointer; }
@@ -1310,3 +1311,22 @@ a.in-curso { text-decoration: none; color: inherit; }
 .in-borr__lista { list-style: none; margin: .55rem 0 0; padding: 0; display: grid; }
 .in-borr__lista li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem 1rem; padding: .55rem 0 0; margin-top: .55rem; border-top: 1px solid #fedf89; }
 .in-borr__lista li:first-child { margin-top: 0; }
+
+/* ---------- Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet) ---------- */
+.in-cy__barra { display: flex; align-items: center; justify-content: space-between; gap: .6rem 1rem; flex-wrap: wrap; margin: .2rem 0 .7rem; }
+.in-cy__estado { margin: 0; font-size: .95rem; color: var(--suave); }
+.in-cy__estado--error { color: #b42318; font-weight: 600; }
+.in-cy__nota { margin: 0 0 .8rem; font-size: .88rem; }
+.in-cy { position: relative; border: 1px solid var(--linea); border-radius: 14px; overflow: hidden; background: #fff; height: max(560px, calc(100vh - 15rem)); height: max(560px, calc(100dvh - 15rem)); }
+.in-cy[hidden] { display: none; }
+.in-cy iframe { display: block; width: 100%; height: 100%; border: 0; }
+.in-cy:fullscreen { border-radius: 0; height: 100vh !important; }
+@media (max-width: 700px) {
+  .in-cy { border-radius: 10px; height: calc(100vh - 9rem); height: calc(100dvh - 9rem); min-height: 480px; }
+  /* En el celular, CorrigeYa tiene que verse sin bajar: título corto, sin la explicación larga, botones en una fila */
+  .in-pruebas .in-vista-cab .in-ayuda, .in-pruebas .in-cy__nota, .in-pruebas .in-vista-ico { display: none; }
+  .in-pruebas .in-h1 { font-size: 1.3rem; }
+  .in-pruebas .in-cy__barra { margin: .5rem 0 .6rem; }
+  .in-pruebas .in-cy__estado { font-size: .9rem; }
+  .in-pruebas .in-fila-botones { gap: .5rem; }
+}

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- Seguridad: solo se cargan scripts del propio sitio -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-src https://corrigeya.cl; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <title>Intranet docente</title>
@@ -21,7 +21,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../base/app.css">
   <link rel="stylesheet" href="../base/utp.css">
-  <link rel="stylesheet" href="intranet.css?v=1">
+  <link rel="stylesheet" href="intranet.css?v=2">
   <script src="letra.js?v=1"></script>
 </head>
 <body class="sin-tabs">
@@ -51,11 +51,13 @@
       <div class="vista">
         <div class="tarjeta instalar" id="instalar" hidden></div>
         <div id="intranet" aria-live="polite"></div>
+        <!-- CorrigeYa (Pruebas y hojas de respuestas): fuera de #intranet, para que no se recargue al repintar -->
+        <div id="inCy" class="in-cy" hidden></div>
       </div>
     </main>
   </div>
 
   <script src="../base/instalar.js"></script>
-  <script src="intranet.js?v=2"></script>
+  <script src="intranet.js?v=3"></script>
 </body>
 </html>

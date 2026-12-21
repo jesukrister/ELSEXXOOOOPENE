@@ -145,6 +145,12 @@ async function llaveCurso(db, uso = "curso") {
   }
   return crypto.subtle.importKey("raw", texto(uso + "|" + k), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
+// Código de perfil para CorrigeYa dentro de la intranet: con él, CorrigeYa guarda aparte los datos de cada profe en
+// el navegador (en un computador compartido, cada uno ve solo lo suyo). Firmado con la llave del colegio.
+async function perfilCorrigeYa(db, correo) {
+  const f = new Uint8Array(await crypto.subtle.sign("HMAC", await llaveCurso(db, "corrigeya-perfil"), texto(String(correo || ""))));
+  return [...f.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 async function sesionCurso(db, datos, duracion) {
   const p = b64url(texto(JSON.stringify({ ...datos, i: Date.now(), e: Date.now() + duracion })));
   return p + "." + b64url(await crypto.subtle.sign("HMAC", await llaveCurso(db), texto(p)));
@@ -404,10 +410,29 @@ async function intranetProfe(db, q, ruta, d) {
     const aj = await cargarAjustes(db);
     return { ...nueva, anio, nombre: p.nombre || "", correo: p.correo, admin: !!p.admin, notas: act("notas"), graficos: false, menu: true, anotaciones: act("anotaciones"),
       clases: false, agenda: act("agenda"), informes: false, entrevistas: act("entrevistas"), alertas: false, ordenLista: act("ordenLista"), libro: act("notas") && act("libro"), observaciones: false, notasAnio: act("notas") && act("notasAnio"), extensiones: false, borradores: act("borradores"),
+      pruebas: act("pruebas"), ...(act("pruebas") ? { corrigeya: { perfil: await perfilCorrigeYa(db, p.correo) } } : {}),
       ...((await ordenTodos()) ? { ordenTodos: true, cursosOrden: await cursosConOrden(db, anio, jefes) } : {}), anioClases: { inicio: aj.inicioClases, fin: aj.finClases, invInicio: aj.invInicio, invFin: aj.invFin },
       app: {}, tipos: TIPOS_APOYO, medidas: MEDIDAS_APOYO, salaMax: SALA_MAX,
       cursos: cursos.map((x) => { const j = jefes.get(x), a = (p.asignaturas || {})[x];
         return { curso: x, jefe: !!j && j.correo === p.correo, jefeNombre: j ? j.nombre : "", hago: p.cursos.includes(x), asigs: Array.isArray(a) ? a : [], estudiantes: c.est.get(x) || 0, apoyos: c.apo.get(x) || 0, sala: c.salas.has(x) }; }) };
+  }
+  // Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet): el colegio, el profe y sus cursos, cada uno con sus
+  // asignaturas y la lista en orden (N° de lista, nombre y si es PIE o PACI). Nunca el RUT ni el detalle de los apoyos.
+  if (ruta === "/curso/intranet/corrigeya") {
+    const col = await cargarColegio(db);
+    if (!col.modulos.pruebas) return { error: "Las pruebas y hojas de respuestas no están activas en tu colegio.", estado: 403 };
+    const orden = col.cursos.map((c) => c.nombre), pos = (c) => (orden.indexOf(c) + 1) || 999;
+    const lista = [];
+    for (const x of [...cursos].sort((a, b) => pos(a) - pos(b) || a.localeCompare(b, "es", { numeric: true }))) {
+      const { est } = await estudiantesEnOrden(db, anio, x);
+      const conPie = new Set((await db.prepare("SELECT a.rut, a.datos FROM apoyos a JOIN estudiantes e ON e.rut = a.rut WHERE e.curso = ?").bind(x).all()).results
+        .filter((a) => { try { const t = JSON.parse(a.datos).tipos; return Array.isArray(t) && (t.includes("PIE") || t.includes("PACI")); } catch (e) { return false; } })
+        .map((a) => a.rut));
+      const asigs = (p.asignaturas || {})[x];
+      lista.push({ curso: x, asignaturas: Array.isArray(asigs) ? asigs : [],
+        estudiantes: est.filter((e) => e.nombre).map((e, i) => ({ n: i + 1, nombre: e.nombre, ...(conPie.has(e.rut) ? { pie: true } : {}) })) });
+    }
+    return { colegio: { nombre: col.nombre, logo: col.logo }, profesor: { nombre: p.nombre || "" }, anio, cursos: lista };
   }
   const curso = String(d.curso || "");
   // Orden de la lista de cualquier curso (aunque no haga clases ahí): solo la lista, sin apoyos ni sala
@@ -944,6 +969,7 @@ const guardarEstado = (db, k, v) => db.prepare("INSERT INTO estado (k, v) VALUES
 const MODULOS = {
   notas: "Notas", libro: "Pasar al libro de clases", notasAnio: "Notas de todo el año", ordenLista: "Orden de la lista",
   anotaciones: "Anotaciones", entrevistas: "Registro de entrevistas", agenda: "Agenda de pruebas y entregas", borradores: "Guardado automático en el equipo",
+  pruebas: "Pruebas y hojas de respuestas (CorrigeYa)",
   app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app",
   direccion: "Resumen para directivos",
 };

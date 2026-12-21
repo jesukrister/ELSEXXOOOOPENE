@@ -230,6 +230,7 @@
 
   /* ---------- Pantallas ---------- */
   function pintar() {
+    marcoCY();
     pintarMenu();
     const c = caja();
     if (!c) return;
@@ -387,6 +388,7 @@
     cerrar: ico('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     ext: ico('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'),
     flecha: ico('<path d="m6 9 6 6 6-6"/>'),
+    prueba: ico('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/>'),
   };
   /* ext: se abre en la app (o en el sitio); "" = esa función está apagada → «Pronto». curso: pestaña de un curso.
      Sin destino: aún no existe → «Pronto», con lo que hará (d). */
@@ -394,6 +396,9 @@
     const grupos = [
       { g: "notas", t: "Notas", ico: "barras", items: [
         { id: "notas", t: "Notas", ico: "notas", curso: "notas", activo: !!info.notas },
+      ] },
+      { g: "pruebas", t: "Pruebas", ico: "prueba", items: [
+        { id: "pruebas", t: "Pruebas y hojas de respuestas", ico: "prueba", vista: true, activo: !!info.pruebas },
       ] },
       { g: "estudiantes", t: "Mis estudiantes", ico: "grupo", items: [
         { id: "jefatura", t: "Jefatura", ico: "jefe", vista: true },
@@ -530,6 +535,7 @@
     const it = itemMenu(r.vista === "pronto" ? r.k : r.vista);
     if ((info.clases || (info.agenda && r.vista === "agenda")) && VISTAS_CL.includes(r.vista)) return { clases: pintarMisClases, planificaciones: pintarPlanificaciones, oa: pintarOa, agenda: pintarAgenda, calendario: pintarCalendario }[r.vista](c, r, cab);
     if (VISTAS_SEG.includes(r.vista) && info[r.vista]) return { informes: pintarInformes, entrevistas: pintarEntrevistas, alertas: pintarAlertas }[r.vista](c, r, cab);
+    if (r.vista === "pruebas" && info.pruebas) return pintarPruebas(c, cab);
     if (r.vista === "perfil") {
       const j = jefaturas();
       c.innerHTML = cab({ id: "perfil", ico: "perfil" }, "Mi perfil", "") + `
@@ -1804,6 +1810,94 @@
   }
 
   /* ---------- Mis cursos ---------- */
+  /* ---------- Pruebas y hojas de respuestas: CorrigeYa dentro de la intranet (módulo «pruebas») ----------
+     CorrigeYa (corrigeya.cl) se abre en un recuadro: el profe arma pruebas y guías con el membrete del colegio, imprime
+     las hojas de respuestas y las corrige con la cámara. La intranet le manda por postMessage, solo a corrigeya.cl, el
+     nombre y el logo del colegio, el nombre del profe y sus cursos con la lista en orden (N° de lista y nombre; nunca el
+     RUT). Con ?perfil=, CorrigeYa guarda aparte en este navegador lo de cada profe (computadores compartidos).
+     El recuadro vive fuera de #intranet: al repintar no se recarga y no se pierde lo que el profe está haciendo. */
+  const CORRIGEYA = "https://corrigeya.cl";
+  let cyDatos = null;
+  function marcoCY() {
+    const m = $("inCy");
+    if (!m) return;
+    const r = ruta();
+    const ver = st.paso === "listo" && !!info && !!info.pruebas && !!info.corrigeya && !PANEL && !r.curso && r.vista === "pruebas";
+    const perfil = info && info.corrigeya ? info.corrigeya.perfil : "";
+    let f = m.querySelector("iframe");
+    // Sin sesión o con otro profe: el recuadro se quita (el siguiente profe abre el suyo)
+    if (f && (!info || !perfil || f.dataset.perfil !== perfil)) { f.remove(); f = null; cyDatos = null; st.cyEstado = ""; }
+    if (ver && !f) {
+      f = document.createElement("iframe");
+      f.dataset.perfil = perfil;
+      f.title = "CorrigeYa: pruebas y hojas de respuestas";
+      f.allow = "camera; fullscreen; clipboard-write";
+      f.referrerPolicy = "no-referrer";
+      f.src = `${CORRIGEYA}/app/?${new URLSearchParams({ intranet: location.origin, perfil })}`;
+      m.append(f);
+    }
+    if (!ver) st.cyBajado = false;
+    m.hidden = !ver;
+  }
+  async function enviarDatosCY(forzar) {
+    const f = $("inCy") && $("inCy").querySelector("iframe");
+    if (!f || !f.contentWindow) return;
+    try {
+      if (forzar || !cyDatos || Date.now() - cyDatos.t > 5 * 60e3) {
+        if (forzar) estadoCY("Trayendo tus cursos de la intranet…");
+        cyDatos = { j: await conSesion("/curso/intranet/corrigeya"), t: Date.now() };
+      }
+      f.contentWindow.postMessage({ tipo: "intranet:datos", v: 1, ...cyDatos.j }, CORRIGEYA);
+    } catch (e) {
+      if (e && e.salir) { fallo(e); return; }
+      estadoCY("No se pudieron llevar tus cursos a CorrigeYa: " + ((e && e.message === "Failed to fetch") ? "sin conexión." : (e && e.message) || "inténtalo de nuevo."), true);
+    }
+  }
+  function estadoCY(texto, error) {
+    st.cyEstado = texto; st.cyError = !!error;
+    const x = $("inCyEstado");
+    if (x) { x.textContent = texto; x.classList.toggle("in-cy__estado--error", !!error); requestAnimationFrame(altoCY); if (error && celularCY()) window.scrollTo({ top: 0, behavior: "smooth" }); }
+  }
+  window.addEventListener("message", (e) => {
+    const f = $("inCy") && $("inCy").querySelector("iframe");
+    if (!f || e.source !== f.contentWindow || e.origin !== CORRIGEYA || !info) return;
+    const d = e.data && typeof e.data === "object" ? e.data : {};
+    if (d.tipo === "corrigeya:listo") enviarDatosCY(false);
+    else if (d.tipo === "corrigeya:recibido") estadoCY(+d.cursos === 1 ? "Tu curso está en CorrigeYa, con la lista de la intranet." : `Tus ${+d.cursos || 0} cursos están en CorrigeYa (uno por asignatura), con la lista de la intranet.`);
+    else if (d.tipo === "corrigeya:rechazado") estadoCY("No conectaste CorrigeYa con la intranet: tus cursos no se traspasaron. Toca «Traer mis cursos» para intentarlo de nuevo.", true);
+    else if (d.tipo === "corrigeya:error") estadoCY(String(d.error || "CorrigeYa no pudo recibir tus cursos.").slice(0, 200), true);
+  });
+  function pintarPruebas(c, cab) {
+    c.innerHTML = '<div class="in-pruebas">' + cab(itemMenu("pruebas"), "Pruebas y hojas de respuestas",
+      "Arma pruebas y guías con el membrete del colegio, imprime las hojas de respuestas y corrígelas con la cámara del celular. Tus cursos y sus listas llegan solos desde la intranet.")
+      + `<div class="in-cy__barra">
+          <p class="in-cy__estado${st.cyError ? " in-cy__estado--error" : ""}" id="inCyEstado" role="status">${esc(st.cyEstado || "Abriendo CorrigeYa…")}</p>
+          <div class="in-fila-botones">
+            <button type="button" class="btn btn--suave btn--chico" data-a="cy-actualizar">Traer mis cursos</button>
+            ${document.fullscreenEnabled ? '<button type="button" class="btn btn--suave btn--chico in-cy__completa" data-a="cy-completa">Pantalla completa</button>' : ""}
+          </div>
+        </div>
+        <p class="in-ayuda in-cy__nota">Lo que haces en CorrigeYa queda en este navegador, separado del de otros profesores. Para respaldarlo y tenerlo también en otro equipo, crea tu cuenta gratis en CorrigeYa (botón «👤 Entrar», arriba a la derecha).</p></div>`;
+    requestAnimationFrame(altoCY);
+  }
+  // El recuadro llega justo hasta abajo de la pantalla: CorrigeYa se usa sin mover la página y sus ventanas
+  // quedan centradas en lo que se ve.
+  // En el celular no alcanza: CorrigeYa ocupa toda la pantalla bajo la barra de arriba y la página baja sola hasta él
+  // (los botones de la intranet quedan justo arriba; si algo falla, se sube para mostrarlo).
+  function celularCY() { return window.matchMedia("(max-width: 700px)").matches; }
+  function altoCY() {
+    const m = $("inCy");
+    if (!m || m.hidden || document.fullscreenElement === m) return;
+    const barra = document.querySelector(".barra"), alto = barra ? barra.offsetHeight : 0;
+    const arriba = m.getBoundingClientRect().top + window.scrollY;
+    m.style.height = (celularCY() ? Math.max(480, window.innerHeight - alto - 8) : Math.max(520, Math.floor(window.innerHeight - arriba - 16))) + "px";
+    if (celularCY() && !st.cyBajado && !st.cyError) {
+      st.cyBajado = true;
+      window.scrollTo({ top: Math.max(0, arriba - alto - 4), behavior: "smooth" });
+    }
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(altoCY));
+
   /* ---------- Biblioteca de extensiones (interruptor «intranet_extensiones») ----------
      Las extensiones de Edge o Chrome que hace el colegio (como «Notas a Webclass»). La lista y los .zip están en el sitio
      (intranet/extensiones/lista.json); los sube el dueño desde el panel. Cada una con para qué sirve, su versión, el botón
@@ -3566,6 +3660,8 @@
     if (!b || !caja() || !caja().contains(b) || st.ocupado) return;
     const a = b.dataset.a, r = ruta();
     if (a === "salir") { salir(true); return; }
+    if (a === "cy-completa") { const m = $("inCy"); if (m && m.requestFullscreen) m.requestFullscreen().catch(() => {}); return; }
+    if (a === "cy-actualizar") { enviarDatosCY(true); return; }
     if (a === "primera") {
       const correo = ($("inCorreo") && $("inCorreo").value.trim()) || st.correo;
       st.correo = correo;
