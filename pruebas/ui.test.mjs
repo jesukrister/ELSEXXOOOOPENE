@@ -330,6 +330,7 @@ await p.waitForSelector("#inCy iframe");
 const src = await p.getAttribute("#inCy iframe", "src");
 const u = new URL(src);
 prueba("abre corrigeya.cl/app/ en modo nativo: origen, perfil, color del colegio, letra e inicio", u.origin === "https://corrigeya.cl" && u.pathname === "/app/" && u.searchParams.get("intranet") === ORIGEN && /^[0-9a-f]{32}$/.test(u.searchParams.get("perfil") || "") && u.searchParams.get("nativa") === "1" && u.searchParams.get("color") === "#2d6a4f" && u.searchParams.get("letra") === "0" && /^#[0-9a-f]{6}$/.test(u.searchParams.get("gf")) && u.hash === "#inicio", src);
+prueba("el recuadro puede usar la cámara y compartir (Guardar en Google Drive), nada más", (await p.getAttribute("#inCy iframe", "allow")) === "camera; fullscreen; clipboard-write; web-share" && (await p.getAttribute("#inCy iframe", "referrerpolicy")) === "no-referrer");
 const marco = () => p.frames().find((f) => f.url().startsWith("https://corrigeya.cl/"));
 await p.waitForFunction(() => /Tu curso está en Pruebas/.test((document.getElementById("inCyEstado") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => null);
 let rec = await datosRecibidos(marco());

@@ -1859,7 +1859,7 @@
       f = document.createElement("iframe");
       f.dataset.perfil = perfil;
       f.title = "Pruebas y hojas de respuestas";
-      f.allow = "camera; fullscreen; clipboard-write";
+      f.allow = "camera; fullscreen; clipboard-write; web-share";
       f.referrerPolicy = "no-referrer";
       const q = { intranet: location.origin, perfil, nativa: "1", letra: String(letraCY()), gf: CY_GRUPO.gf, gt: CY_GRUPO.gt };
       if (colorCY()) q.color = colorCY();

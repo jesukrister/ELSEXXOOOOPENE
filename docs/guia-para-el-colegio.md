@@ -115,7 +115,10 @@ Sí. Desde el menú del navegador, toca «Agregar a la pantalla de inicio» y qu
 **¿Cómo hacen las pruebas y las hojas de respuestas?**
 Desde el grupo «Pruebas» del menú: «Mis pruebas», «Crear prueba», «Corregir con la cámara», «Resultados por curso» y «Ayuda de pruebas». Es CorrigeYa dentro de la intranet, con los colores y la letra del colegio. Los cursos de cada profe llegan solos, uno por asignatura, con la lista, el N° de lista y quién es PIE, más el nombre y el logo del colegio para el membrete. Desde ahí arman pruebas y guías, imprimen las hojas de respuestas y las corrigen con la cámara del celular. La intranet nunca le manda el RUT a CorrigeYa, y CorrigeYa no le manda notas ni pruebas a la intranet.
 - Si cambia una lista, cámbiala en la intranet y, en «Resultados por curso», toca «Actualizar las listas».
-- En un computador compartido, cada profe tiene sus pruebas aparte. Para respaldarlas y usarlas en otro equipo, se usa el botón «☁️ Respaldo» (cuenta de CorrigeYa).
+- Las pruebas, las hojas corregidas y sus notas quedan **en el computador de cada profe**, en el navegador donde trabaja (en un computador compartido, cada profe tiene las suyas aparte). No se guardan en el servidor del colegio.
+- **Para no perderlas:** en «Resultados por curso», tarjeta «💾 Respaldo», toca «Crear respaldo» de vez en cuando (la app lo recuerda) y guarda el archivo en Google Drive, en el correo o en un pendrive. Para seguir en otro computador, ahí mismo: «Restaurar un respaldo…».
+- **Ojo:** se borran si en ese computador se limpian los datos del navegador, si se usa una ventana de incógnito o de invitado, o si el equipo tiene un «congelador» que lo deja como nuevo al reiniciar. En esos equipos, respalda al terminar cada vez.
+- Quien ya usaba CorrigeYa en corrigeya.cl: allá «Crear respaldo» y aquí «Restaurar un respaldo…».
 - Si tu colegio no lo usa, apágalo en Administración › Colegio › Módulos.
 
 **¿Reemplaza el libro de clases?**
