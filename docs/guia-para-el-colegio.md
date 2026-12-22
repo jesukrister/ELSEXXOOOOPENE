@@ -86,9 +86,35 @@ La app está en la misma dirección, terminada en `/app/`. No se descarga de nin
 
 **En la pestaña App** ves cuántas familias entraron y cuántos celulares tienen los avisos activados, por curso.
 
-## 7. Respaldo
+## 7. Banco de materiales
 
-- **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas.
+Un lugar donde los profesores guardan las guías, lecturas y presentaciones que hacen, para que todos las usen. Si quieres, los estudiantes las encuentran en la app, en «Materiales de estudio». **Viene apagado.**
+
+**Para encenderlo**, abre la pestaña **Materiales**. Hay dos interruptores y cada uno funciona por su cuenta:
+- **En la intranet, para los profesores.** Aparece «Banco de materiales» en el menú, dentro de «Clases y planificación».
+- **En la app, para estudiantes y apoderados.** Un buen orden es encender primero la intranet, dejar que los profesores suban lo suyo y abrirlo a las familias después.
+
+**Conecta el Google Drive del colegio.** Los archivos no se guardan en la intranet, sino en el Drive del colegio, en una carpeta «Banco de materiales» con una subcarpeta por asignatura. Se hace una sola vez, toma unos 5 minutos y conviene hacerlo en un computador:
+
+1. En la misma pestaña, sigue los seis pasos. Los botones «Copiar el código» y «Copiar el manifiesto» te dan lo que hay que pegar.
+2. Usa una cuenta de Google **del colegio**, no la personal de alguien: ahí quedarán los archivos.
+3. Al final toca **«Conectar»**. Debe decir «Conectado» y el nombre de la cuenta.
+
+Mientras no esté conectado, los profesores solo pueden compartir enlaces (YouTube, Drive y otros).
+
+**Qué hace cada uno:**
+- **Los profesores** suben archivos (PDF, Word, PowerPoint, Excel, OpenDocument, JPG o PNG, hasta 20 MB) o enlaces, con su título, tipo, asignatura y cursos. Pueden buscar, filtrar y descargar todo el banco, pero cada uno solo edita o borra lo suyo. Pueden subir hasta 40 materiales nuevos al día.
+- **«Solo para profesores»** sirve para pautas y solucionarios: nunca aparecen en la app.
+- **UTP y dirección** ven todo en «Revisar materiales» (en el menú de la intranet) y en esta pestaña. Ahí está cuánto ha subido cada profesor, también los que llevan 0, y se puede esconder o borrar un material. Para que alguien lo vea sin ser de administración, márcalo como **Directivo** en «Profesores».
+- **Las familias** ven solo los materiales del curso de su estudiante, ordenados por asignatura y con los nuevos marcados.
+
+**Si borras un material**, su archivo se va a la papelera del Google Drive del colegio. Google la vacía sola después de un tiempo; si te arrepientes, desde ahí puedes recuperar el archivo y subirlo de nuevo.
+
+**Cuida lo que se sube:** el banco no es para listas, notas ni informes de estudiantes. Y comparte solo lo que hicieron en el colegio o lo que se puede compartir.
+
+## 8. Respaldo
+
+- **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas. Del banco de materiales trae la lista; los archivos están en el Google Drive del colegio.
 - En la misma pestaña está el **registro** de todo lo que cambió la administración.
 
 ## Preguntas frecuentes
@@ -111,6 +137,18 @@ Entra con el primero y, en «Ajustes», toca «Agregar otro estudiante» con el 
 
 **¿Puedo usarla en el celular?**
 Sí. Desde el menú del navegador, toca «Agregar a la pantalla de inicio» y queda como una app. En un equipo propio se puede crear un PIN de 4 números para entrar más rápido.
+
+**Dice que el Google Drive no responde.**
+Abre la pestaña «Materiales» y toca «Probar la conexión»: ahí aparece la causa. Lo más común:
+- *Falta el permiso:* abre el proyecto en script.google.com con la cuenta del colegio, ejecuta «probar» y acepta.
+- *El Drive está lleno:* borra lo que no usen, vacía la papelera de Drive o amplía el espacio de la cuenta.
+- *Hay que conectar de nuevo:* usa el **mismo proyecto** de Apps Script de la primera vez. Con otro proyecto u otra cuenta, los archivos antiguos no se podrían descargar desde la intranet (siguen en el Drive anterior).
+
+**Al publicar el script no aparece «Cualquier usuario».**
+La cuenta es de Google Workspace y el administrador lo tiene restringido. Pídele que lo permita para esa cuenta o usa una cuenta de Gmail del colegio.
+
+**Una familia no ve un material.**
+Revisa que el material tenga marcado el curso del estudiante, que no diga «Solo profesores» y que no esté escondido. También que «En la app, para estudiantes y apoderados» esté encendido.
 
 **¿Cómo hacen las pruebas y las hojas de respuestas?**
 Desde el grupo «Pruebas» del menú: «Mis pruebas», «Crear prueba», «Corregir con la cámara», «Resultados por curso» y «Ayuda de pruebas». Es CorrigeYa dentro de la intranet, con los colores y la letra del colegio. Los cursos de cada profe llegan solos, uno por asignatura, con la lista, el N° de lista y quién es PIE, más el nombre y el logo del colegio para el membrete. Desde ahí arman pruebas y guías, imprimen las hojas de respuestas y las corrigen con la cámara del celular. La intranet nunca le manda el RUT a CorrigeYa, y CorrigeYa no le manda notas ni pruebas a la intranet.

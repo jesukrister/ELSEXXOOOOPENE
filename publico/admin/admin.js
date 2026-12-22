@@ -5,6 +5,8 @@
    - Cursos: el orden de los cursos, sus asignaturas y su profesor/a jefe.
    - Estudiantes y Profesores: se cargan desde Excel (o uno por uno) y se invita a los profesores por correo.
    - App: la app para familias y directivos (cuántos entraron, códigos de acceso por curso y hojas para imprimir).
+   - Materiales: el banco de materiales (sus dos interruptores, la conexión con el Google Drive del colegio y todo lo que
+     han subido los profesores).
    - Reglamento: las faltas (leves, graves y gravísimas) que salen como botones en «Anotaciones».
    - Respaldo: una copia de todo para guardar en el computador y el registro de cambios.
    Usa la misma sesión de la intranet (se entra allá). El RUT de los estudiantes solo se ve aquí.
@@ -21,11 +23,12 @@
   const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const fecha = (t) => { const d = new Date(t); return `${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`; };
   const fechaHora = (t) => { const d = new Date(t); return `${fecha(t)}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["app", "App"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
+  const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["app", "App"], ["materiales", "Materiales"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
   const G = { leve: "Leve", grave: "Grave", gravisima: "Gravísima" };
 
   let D = null, ocupado = false;
-  const st = { tab: "inicio", cursos: [], faltas: [], logo: undefined, estCurso: "", est: null, editEst: null, impEst: null, impProf: null, editProf: null, registro: null, app: null, appCurso: "", appCod: null, iconos: undefined };
+  const st = { tab: "inicio", cursos: [], faltas: [], logo: undefined, estCurso: "", est: null, editEst: null, impEst: null, impProf: null, editProf: null, registro: null, app: null, appCurso: "", appCod: null, iconos: undefined,
+    mat: { drive: null, error: "", revisando: false, pasos: false, url: "", codigo: "", manifiesto: "", confirmar: null, aviso: "" }, matPanel: null };
 
   /* ---------- Servidor ---------- */
   async function pedir(ruta, cuerpo) {
@@ -72,7 +75,11 @@
   function marca() {
     $("adColegio").textContent = D.colegio.nombre || "";
     document.title = "Administración | " + (D.colegio.nombre || "colegio");
-    if (/^#[0-9a-f]{6}$/i.test(D.colegio.color)) document.documentElement.style.setProperty("--primario", D.colegio.color);
+    if (/^#[0-9a-f]{6}$/i.test(D.colegio.color)) {
+      const n = parseInt(D.colegio.color.slice(1), 16), mez = (con, p) => "#" + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (con - c) * p).toString(16).padStart(2, "0")).join("");
+      const raiz = document.documentElement.style;
+      raiz.setProperty("--primario", D.colegio.color); raiz.setProperty("--primario-oscuro", mez(0, 0.22)); raiz.setProperty("--primario-suave", mez(255, 0.92));
+    }
     $("adLogo").src = D.colegio.logo || "../intranet/icono-192.png";
   }
   const datoCurso = (n) => D.cursos.find((c) => c.curso === n) || { estudiantes: 0, asignaturas: [], jefe: "" };
@@ -85,9 +92,9 @@
     const act = t.querySelector("[aria-current]");
     if (act && t.scrollWidth > t.clientWidth) t.scrollLeft = act.offsetLeft - (t.clientWidth - act.offsetWidth) / 2;
     const c = $("admin");
-    ({ inicio: pintarInicio, colegio: pintarColegio, cursos: pintarCursos, estudiantes: pintarEstudiantes, profesores: pintarProfesores, app: pintarApp, reglamento: pintarReglamento, respaldo: pintarRespaldo }[st.tab] || pintarInicio)(c);
+    ({ inicio: pintarInicio, colegio: pintarColegio, cursos: pintarCursos, estudiantes: pintarEstudiantes, profesores: pintarProfesores, app: pintarApp, materiales: pintarMateriales, reglamento: pintarReglamento, respaldo: pintarRespaldo }[st.tab] || pintarInicio)(c);
   }
-  window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (TABS.some(([x]) => x === k)) { st.tab = k; msg(""); pintar(); window.scrollTo(0, 0); if (k === "respaldo" && !st.registro) cargarRegistro(); if (k === "app") cargarApp(); } });
+  window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (TABS.some(([x]) => x === k)) { st.tab = k; msg(""); pintar(); window.scrollTo(0, 0); if (k === "respaldo" && !st.registro) cargarRegistro(); if (k === "app") cargarApp(); if (k === "materiales") { cargarDrive(); if (st.matPanel) st.matPanel.refrescar(); } } });
 
   /* ---------- Inicio ---------- */
   function pintarInicio(c) {
@@ -100,6 +107,8 @@
       [D.profesores.length > 1, "Profesores", "Sube el Excel con correo, nombre, cursos y asignaturas.", "profesores"],
       [D.faltasPropias, "Reglamento", "Pega las faltas de tu reglamento para las anotaciones.", "reglamento"],
       [D.profesores.some((p) => p.invitado || p.activo) && D.profesores.length > 1, "Invitar a los profesores", "Les llega un correo con el enlace y los pasos para entrar.", "profesores"],
+      // Solo si el banco de materiales está encendido
+      ...(D.colegio.modulos.materiales || D.colegio.modulos.appMateriales ? [[D.driveListo && !D.driveError, "Google Drive para los materiales", D.driveError ? "Dejó de funcionar: mientras tanto no se pueden subir ni descargar archivos." : D.driveListo ? "Ahí se guardan los archivos que suben los profesores." : "Conéctalo para que los profesores puedan subir archivos. Mientras tanto solo pueden compartir enlaces.", "materiales"]] : []),
     ];
     const yo = D.profesores.find((p) => p.correo === D.yo), pila = yo && yo.nombre && !/^administraci|^direcci/i.test(yo.nombre) ? ", " + yo.nombre.split(" ")[0] : "";
     c.innerHTML = `<h1 class="in-h1">Hola${esc(pila)}</h1>
@@ -487,6 +496,102 @@
   }
   window.addEventListener("afterprint", () => { const caja = $("adImprimir"); if (caja) caja.innerHTML = ""; });
 
+  /* ---------- Banco de materiales ---------- */
+  function pintarMateriales(c) {
+    const mo = D.colegio.modulos;
+    const inter = (k, t, d, fuera) => `<label class="casilla ad-inter"><input type="checkbox" data-a="mat-modulo" value="${k}"${mo[k] && !fuera ? " checked" : ""}${fuera ? " disabled" : ""}><span><strong>${t}</strong><br><span class="ad-bajo">${d}</span></span></label>`;
+    c.innerHTML = `<h1 class="in-h1">Banco de materiales</h1>
+      <section class="tarjeta ad-sec"><h2>Encender</h2>
+        <p class="in-ayuda">Los profesores suben las guías, lecturas y presentaciones que hacen, y todos pueden usarlas. Si quieres, los estudiantes también las encuentran en la app. Son dos interruptores: puedes partir por la intranet y abrirlo a las familias después.</p>
+        ${inter("materiales", "En la intranet, para los profesores", "Aparece «Banco de materiales» en el menú, dentro de «Clases y planificación».")}
+        ${inter("appMateriales", "En la app, para estudiantes y apoderados", !D.planApp ? "Tu plan no incluye la app para familias." : `Ven «Materiales de estudio» con lo de su curso, menos lo que es solo para profesores.${mo.app ? "" : " Ahora la app está apagada: enciéndela en «App»."}`, !D.planApp)}</section>
+      <section class="tarjeta ad-sec ad-form" id="adMatDrive"></section>
+      <section class="ad-sec"><h2>Todo lo que se ha subido</h2><div id="adMatPanel"></div></section>`;
+    pintarDrive();
+    st.matPanel = st.matPanel || window.MATERIALES.panel({ pedir, cursos: () => D.cursos.map((x) => x.curso), fallo: (e) => { if (!e || !e.salir) return false; pintarSinSesion(); return true; } });
+    st.matPanel.montar($("adMatPanel"));
+  }
+  // Primero lo que se sabe y después se revisa con Google: así se ve de inmediato si dejó de funcionar (alguien quitó el
+  // permiso, el Drive se llenó…)
+  async function cargarDrive(revisar) {
+    const M = st.mat;
+    M.revisando = !!revisar; if (revisar) pintarDrive();
+    try { M.drive = await pedir("/colegio/materiales/drive", { probar: !!revisar }); M.error = ""; D.driveListo = M.drive.conectado; D.driveError = !!M.drive.error; }
+    catch (e) { if (e && e.salir) { pintarSinSesion(); return; } M.error = e && e.message !== "Failed to fetch" ? e.message : "Sin conexión. Inténtalo cuando tengas internet."; }
+    M.revisando = false;
+    if (st.tab !== "materiales") return;
+    pintarDrive();
+    if (!revisar && !M.error && M.drive.conectado) cargarDrive(true);
+  }
+  // El código del script con la clave de este colegio ya puesta, y su manifiesto
+  async function prepararScript(nueva) {
+    const M = st.mat, texto = async (u) => { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) throw new Error("No se pudo cargar el código del script."); return r.text(); };
+    const [gs, man, j] = await Promise.all([texto("drive.gs"), texto("drive-manifiesto.json"), pedir("/colegio/materiales/drive/clave", nueva ? { nueva: true } : {})]);
+    const linea = /^const CLAVE = ".*";$/m;
+    if (!linea.test(gs)) throw new Error("El código del script no es el que corresponde. Avísale a quien instaló la intranet.");
+    M.codigo = gs.replace(linea, () => `const CLAVE = ${JSON.stringify(j.clave)};`); M.manifiesto = man;
+  }
+  function pintarDrive() {
+    const el = $("adMatDrive"), M = st.mat, d = M.drive;
+    if (!el) return;
+    if ($("adMatUrl")) M.url = $("adMatUrl").value;
+    const abiertos = [...el.querySelectorAll("details[open]")].map((x) => x.id), peso = window.MATERIALES.peso;
+    const chip = !d ? "" : !d.conectado ? '<span class="ad-chip ad-chip--no">Falta conectarlo</span>' : d.error ? '<span class="ad-chip ad-chip--no">No responde</span>' : '<span class="ad-chip ad-chip--si">Conectado</span>';
+    const cab = `<h2>Google Drive del colegio ${chip}</h2>`;
+    if (!d) { el.innerHTML = cab + (M.error ? `<p>${esc(M.error)}</p><button type="button" class="btn btn--suave" data-a="mat-revisar">Intentar de nuevo</button>` : '<p class="vacio">Cargando…</p>'); return; }
+    const gb = (b) => (b < 107374183 ? peso(b) : (b / 1073741824).toFixed(1).replace(".", ",").replace(",0", "") + " GB"), E = d.espacio;
+    const estado = d.conectado ? `
+        ${d.error ? `<p class="insp__msg insp__msg--error">${esc(d.error.causa)}<br><span class="ad-bajo">Mientras tanto no se pueden subir ni descargar archivos (los enlaces sí funcionan). Los archivos siguen en el Drive.</span></p>` : ""}
+        <p>${d.cuenta ? `Los archivos se guardan en el Drive de <strong>${esc(d.cuenta)}</strong>` : "Los archivos se guardan en el Drive del colegio"}, en la carpeta «Banco de materiales», con una subcarpeta por asignatura.${d.carpeta ? ` <a href="${esc(d.carpeta)}" target="_blank" rel="noopener noreferrer">Abrir la carpeta</a>` : ""}</p>
+        <p class="ad-bajo">${d.archivos ? `${plural(d.archivos, "archivo", "archivos")} (${esc(peso(d.bytes))}).` : "Todavía no hay archivos."}${E && E.total ? ` La cuenta usa ${gb(E.usado)} de ${gb(E.total)}.` : ""}${d.instalador ? " La conexión la dejó quien instaló la intranet." : ""}</p>
+        ${E && E.total && E.usado / E.total > 0.9 ? '<p class="insp__msg insp__msg--error">Queda poco espacio en ese Drive. Borra lo que no usen, vacía la papelera o amplía el espacio de la cuenta.</p>' : ""}
+        ${d.pendientes ? `<p class="ad-bajo">${plural(d.pendientes, "archivo borrado espera", "archivos borrados esperan")} para irse a la papelera del Drive: se reintenta solo.</p>` : ""}
+        <div class="in-fila-botones"><button type="button" class="btn btn--suave" data-a="mat-revisar"${M.revisando ? " disabled" : ""}>${M.revisando ? "Revisando…" : "Probar la conexión"}</button>
+          ${M.pasos ? "" : '<button type="button" class="btn-texto" data-a="mat-pasos">Conectar otra cuenta o arreglar la conexión</button>'}${d.instalador ? "" : '<button type="button" class="btn-texto" data-a="mat-desconectar">Desconectar</button>'}</div>`
+      : `<p>Los archivos no se guardan en la intranet: van al Google Drive del colegio, en una carpeta «Banco de materiales» con una subcarpeta por asignatura. Se conecta una sola vez y toma unos 5 minutos. Mientras tanto, los profesores solo pueden compartir enlaces.</p>`;
+    const F = M.confirmar;
+    const pasos = !d.conectado || M.pasos ? `
+        ${d.conectado ? '<h3>Conectar de nuevo</h3><p class="in-ayuda">Si vas a usar la misma cuenta, abre el mismo proyecto de Apps Script de la primera vez: Google solo deja ver los archivos al proyecto que los subió.</p>' : ""}
+        <ol class="ad-guia">
+          <li><strong>Abre Apps Script con la cuenta de Google del colegio.</strong> Entra a <a href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">script.google.com</a>, toca «Nuevo proyecto» y ponle de nombre «Banco de materiales». Usa una cuenta del colegio (no la personal de alguien): ahí quedarán los archivos.</li>
+          <li><strong>Pega el código.</strong> Borra lo que trae «Código.gs» y pega este. Ya lleva la clave de tu colegio: no lo compartas.
+            <div class="in-fila-botones"><button type="button" class="btn btn--suave btn--chico" data-a="mat-copiar" data-v="codigo"${M.codigo ? "" : " disabled"}>Copiar el código</button></div></li>
+          <li><strong>Pega el manifiesto.</strong> En «Configuración del proyecto» (el engranaje de la izquierda) marca «Mostrar el archivo de manifiesto appsscript.json en el editor». Vuelve al editor, abre «appsscript.json», borra todo y pega este.
+            <div class="in-fila-botones"><button type="button" class="btn btn--suave btn--chico" data-a="mat-copiar" data-v="manifiesto"${M.manifiesto ? "" : " disabled"}>Copiar el manifiesto</button></div></li>
+          <li><strong>Da el permiso.</strong> Guarda los dos archivos, abre «Código.gs», elige la función «probar» y toca «Ejecutar». Google pide autorizar con la cuenta del colegio. Si dice que no verificó la app, toca «Configuración avanzada» y luego «Ir a Banco de materiales»: es tu propio script y solo puede tocar los archivos que él mismo sube. Abajo debe decir «Todo bien».</li>
+          <li><strong>Publícalo.</strong> «Implementar» → «Nueva implementación» → tipo «Aplicación web». Ejecutar como: «Yo». Quién tiene acceso: «Cualquier usuario» (sin la clave no entrega nada). Toca «Implementar» y copia la dirección que termina en <code>/exec</code>.</li>
+          <li><strong>Pega la dirección aquí.</strong>
+            <form id="adMatForm" class="ad-conectar" novalidate><label class="campo"><span class="in-oculto">Dirección del script</span><input type="url" id="adMatUrl" value="${esc(M.url)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
+              <button type="submit" class="btn">Conectar</button>${d.conectado ? '<button type="button" class="btn-texto" data-a="mat-pasos-no">Cancelar</button>' : ""}</form>${M.aviso ? `<p class="insp__msg insp__msg--error" role="alert">${esc(M.aviso)}</p>` : ""}</li>
+        </ol>
+        ${F ? `<div class="insp__msg insp__msg--error" role="alert">Ese script no puede ver ${F.archivos === 1 ? "el archivo que ya está" : `los ${F.archivos} archivos que ya están`} en el banco${F.cuenta ? ` (es de la cuenta ${esc(F.cuenta)})` : ""}. Si lo conectas, esos materiales no se podrán descargar desde la intranet, aunque sus archivos siguen en el Drive anterior. Para no perderlos, conecta el mismo proyecto de la primera vez.
+          <div class="in-fila-botones"><button type="button" class="btn btn--suave btn--chico" data-a="mat-conectar-no">No conectar</button><button type="button" class="btn btn--peligro btn--chico" data-a="mat-conectar-si">Conectar igual</button></div></div>` : ""}
+        <details class="ad-ver" id="adMatVer"><summary>Ver el código y el manifiesto</summary>
+          <label class="campo">Código.gs<textarea readonly rows="8" id="adMat_codigo" spellcheck="false">${esc(M.codigo)}</textarea></label>
+          <label class="campo">appsscript.json<textarea readonly rows="8" id="adMat_manifiesto" spellcheck="false">${esc(M.manifiesto)}</textarea></label>
+          <p class="ad-bajo">Si alguien más vio la clave, <button type="button" class="btn-texto" data-a="mat-clave">crea una nueva</button> y vuelve a pegar el código.</p></details>` : "";
+    el.innerHTML = cab + (M.error ? `<p class="insp__msg insp__msg--error">${esc(M.error)}</p>` : "") + estado + pasos;
+    abiertos.forEach((id) => { const x = $(id); if (x) x.open = true; });
+    if (pasos && !M.codigo && !M.preparando) { M.preparando = true; prepararScript().then(() => pintarDrive(), (e) => { if (e && e.salir) pintarSinSesion(); else msg((e && e.message) || "No se pudo cargar el código del script."); }).finally(() => { M.preparando = false; }); }
+  }
+  function conectarDrive(confirmar) {
+    const M = st.mat;
+    if ($("adMatUrl")) M.url = $("adMatUrl").value.trim();
+    M.confirmar = null; M.aviso = M.url ? "" : "Pega la dirección del script (la que termina en /exec).";
+    if (M.aviso) { pintarDrive(); return; }
+    msg("");
+    trabajar(async () => {
+      let j;
+      // El error se muestra junto a la dirección, que es donde se está trabajando
+      try { j = await pedir("/colegio/materiales/drive/conectar", { url: M.url, confirmar: !!confirmar }); }
+      catch (e) { if (e && e.salir) throw e; M.aviso = e && e.message !== "Failed to fetch" ? e.message : "Sin conexión. Inténtalo cuando tengas internet."; pintarDrive(); return; }
+      if (j.confirmar) { M.confirmar = j; pintarDrive(); return; }
+      Object.assign(M, { drive: j, pasos: false, url: "", error: "" }); D.driveListo = true; D.driveError = !!j.error;
+      const u = $("adMatUrl"); if (u) u.value = "";
+      pintarDrive(); msg(`Listo: el Drive quedó conectado${j.cuenta ? ` (${j.cuenta})` : ""}. Los profesores ya pueden subir archivos.`, "ok");
+    });
+  }
+
   /* ---------- Reglamento ---------- */
   function pintarReglamento(c) {
     const fila = (f, i) => `<tr><td data-l="Código"><input type="text" class="ad-falta-c" data-f="c" data-i="${i}" value="${esc(f.c)}" maxlength="10" aria-label="Código"></td>
@@ -513,7 +618,7 @@
     const R = D.respaldo, reg = st.registro;
     c.innerHTML = `<h1 class="in-h1">Respaldo y registro</h1>
       <section class="tarjeta ad-sec"><h2>Copia de todo</h2>
-        <p class="in-ayuda">Descarga un archivo con todos los datos del colegio (listas, notas, apoyos, anotaciones, entrevistas, agenda). Incluye datos personales: guárdalo en un lugar seguro.</p>
+        <p class="in-ayuda">Descarga un archivo con todos los datos del colegio (listas, notas, apoyos, anotaciones, entrevistas, agenda y la lista del banco de materiales). Incluye datos personales: guárdalo en un lugar seguro.${D.driveListo ? " Los archivos de los materiales no van en esta copia: están en el Google Drive del colegio." : ""}</p>
         <button type="button" class="btn" data-a="respaldo">Descargar copia</button>
         <p class="in-ayuda">Además, el servidor hace una copia automática cada noche (se guardan 30 días) y guarda la versión anterior de cada evaluación, apoyo y entrevista antes de cambiarla (4 meses).${R && R.dia ? ` Última copia automática: ${esc(R.dia)}${R.listo ? "" : " (en curso)"}.` : ""}</p></section>
       <section class="tarjeta ad-sec"><h2>Registro de cambios de la administración</h2>
@@ -528,6 +633,15 @@
     if (t.dataset && t.dataset.a === "cur-jefe") {
       const curso = t.dataset.c, correo = t.value;
       trabajar(async () => { await pedir("/colegio/jefe", { curso, correo }); await cargar(true); pintar(); msg(correo ? `Listo: ${curso} tiene profesor/a jefe.` : `${curso} quedó sin profesor/a jefe.`, "ok"); });
+    }
+    if (t.dataset && t.dataset.a === "mat-modulo") {
+      const k = t.value, si = t.checked;
+      trabajar(async () => {
+        try { await pedir("/colegio/guardar", { colegio: { modulos: { ...D.colegio.modulos, [k]: si } } }); await cargar(true); } finally { pintar(); }
+        msg(k === "materiales" ? (si ? "Listo: los profesores ya ven «Banco de materiales» en su menú." : "Listo: el banco ya no aparece en la intranet. Lo que se ha subido se guarda.")
+          : si ? `Listo: las familias ya ven «Materiales de estudio»${D.colegio.modulos.app ? "" : " apenas enciendas la app"}.` : "Listo: las familias ya no ven los materiales.", "ok");
+      });
+      return;
     }
     if (t.dataset && t.dataset.pc !== undefined) { leerEditProf(); pintar(); const el = document.querySelector(`[data-pc="${CSS.escape(t.dataset.pc)}"]`); if (el) el.focus(); }
   });
@@ -645,6 +759,27 @@
       });
       return;
     }
+    // Banco de materiales
+    if (a === "mat-revisar") { msg(""); cargarDrive(!!(st.mat.drive && st.mat.drive.conectado)); return; }
+    if (a === "mat-pasos" || a === "mat-pasos-no") { Object.assign(st.mat, { pasos: a === "mat-pasos", confirmar: null, aviso: "" }); pintarDrive(); return; }
+    if (a === "mat-conectar-si") { conectarDrive(true); return; }
+    if (a === "mat-conectar-no") { st.mat.confirmar = null; pintarDrive(); return; }
+    if (a === "mat-copiar") {
+      const k = b.dataset.v, t = st.mat[k], cual = k === "codigo" ? "el código" : "el manifiesto";
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { b.textContent = "Copiado"; setTimeout(() => { if (b.isConnected) b.textContent = `Copiar ${cual}`; }, 2500); },
+        () => { $("adMatVer").open = true; const x = $("adMat_" + k); x.focus(); x.select(); x.scrollIntoView({ block: "center" }); b.textContent = "Cópialo de abajo"; });
+      return;
+    }
+    if (a === "mat-clave") {
+      if (!confirm("¿Crear una clave nueva? Tendrás que volver a pegar el código en Apps Script, publicar una versión nueva y conectar de nuevo.")) return;
+      trabajar(async () => { await prepararScript(true); pintarDrive(); msg("Listo: el código tiene una clave nueva. Cópialo y vuelve a pegarlo en Apps Script.", "ok"); });
+      return;
+    }
+    if (a === "mat-desconectar") {
+      if (!confirm("¿Desconectar el Google Drive? Los archivos siguen en el Drive, pero nadie podrá subirlos ni descargarlos desde la intranet o la app hasta que lo conectes de nuevo.")) return;
+      trabajar(async () => { st.mat.drive = await pedir("/colegio/materiales/drive/desconectar"); D.driveListo = st.mat.drive.conectado; D.driveError = false; pintarDrive(); msg("Listo: el Google Drive quedó desconectado.", "ok"); });
+      return;
+    }
     // Reglamento
     if (a.startsWith("falta-")) leerFaltas();
     if (a === "falta-agregar") { st.faltas.push({ c: "", g: "leve", corto: "", texto: "" }); pintar(); const l = document.querySelectorAll('[data-f="c"]'); if (l.length) l[l.length - 1].focus(); return; }
@@ -670,6 +805,8 @@
     }
   });
 
+  document.addEventListener("submit", (e) => { if (e.target.id === "adMatForm") { e.preventDefault(); if (!ocupado) conectarDrive(); } });
+
   /* ---------- Inicio ---------- */
   (async function iniciar() {
     if (!sesion()) { pintarSinSesion(); return; }
@@ -684,5 +821,6 @@
     pintar();
     if (st.tab === "respaldo") cargarRegistro();
     if (st.tab === "app") cargarApp();
+    if (st.tab === "materiales") cargarDrive();
   })();
 })();

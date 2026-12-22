@@ -12,7 +12,7 @@ const version = versionCodigo();
 
 if (!a["sin-pruebas"]) {
   console.log("Pruebas…");
-  for (const prueba of ["pruebas/api.test.mjs", "pruebas/app.test.mjs"]) {
+  for (const prueba of ["pruebas/api.test.mjs", "pruebas/app.test.mjs", "pruebas/materiales.test.mjs"]) {
     const p = spawnSync(process.execPath, ["--no-warnings", prueba], { cwd: RAIZ, encoding: "utf8" });
     const fin = (p.stdout || "").trim().split("\n").pop();
     console.log(`  ${prueba}: ${fin}`);

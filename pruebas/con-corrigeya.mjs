@@ -217,8 +217,8 @@ await f.setInputFiles("#proBackupInput", { name: "respaldo.zip", mimeType: "appl
 await f.waitForSelector("#proConfirmDialog[open]");
 await f.uncheck("#rsExam").catch(() => null);
 await f.click("#proConfirmOk");
-await f.waitForFunction(async () => (await window.LectorApp.listArchive()).length === 1, null, { timeout: 8000 }).catch(() => null);
-eCY = await estadoCY();
+// Se pregunta varias veces: waitForFunction no vuelve a intentar si la función es «async»
+for (let i = 0; i < 40; i++) { eCY = await estadoCY(); if (eCY.corr === 1 && eCY.fotos === 2) break; await p.waitForTimeout(200); }
 prueba("«Restaurar un respaldo» trae de vuelta la corrección con sus fotos, sin repetir el curso", eCY.corr === 1 && eCY.fotos === 2 && eCY.cursos === 1, eCY);
 
 await f.evaluate(() => localStorage.setItem("lectorHojasPro.marcaMate", "solo-del-profe-de-mate"));

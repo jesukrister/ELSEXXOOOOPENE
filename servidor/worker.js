@@ -16,15 +16,19 @@
      POST /direccion/...          la app para directivos y profesores jefe (resumen de los cursos y avisos)
      POST /colegio/...            administración del colegio (solo cuentas con «Administración»)
      POST /panel/evaluaciones...  «Notas de todos los cursos» (solo cuentas con «Administración»)
+     POST /curso/materiales...    Banco de materiales (los profesores suben, buscan y descargan)
+     POST /panel/materiales...    el banco para UTP y dirección (cuentas con «Directivo» o «Administración»)
+     GET  /archivo/<enlace>/...   descarga de un material: enlace firmado que dura 10 minutos
    Secretos (wrangler secret put): CORREO_URL y CORREO_CLAVE (script de correo), ADMIN_CORREO (primera cuenta
-   de administración, se crea sola la primera vez).
+   de administración, se crea sola la primera vez). Opcionales: DRIVE_URL y DRIVE_CLAVE (script del Google Drive del
+   colegio para el banco de materiales; lo normal es conectarlo después, en /admin/ › «Materiales»).
    Variables (las escribe scripts/comun.mjs desde colegios/<colegio>.json): COLEGIO_NOMBRE, COLEGIO_COLOR, PLAN
    ("intranet" = sin la app de las familias), MODULOS_APAGADOS (los que parten apagados) y SUSPENDIDO ("1" = solo se
    puede entrar y descargar el respaldo).
    ========================================================== */
 
 // Versión de este código (se ve en /estado)
-const VERSION = "2026-12-12-v2";
+const VERSION = "2026-12-22-v1";
 // Nombre del producto (aparece en los correos y en la intranet)
 const PRODUCTO = "Intranet Docente";
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -408,8 +412,9 @@ async function intranetProfe(db, q, ruta, d) {
     // Para el menú: los módulos que el colegio tiene activos
     const mo = (await cargarColegio(db)).modulos, act = (k) => !!mo[k];
     const aj = await cargarAjustes(db);
-    return { ...nueva, anio, nombre: p.nombre || "", correo: p.correo, admin: !!p.admin, notas: act("notas"), graficos: false, menu: true, anotaciones: act("anotaciones"),
+    return { ...nueva, anio, nombre: p.nombre || "", correo: p.correo, admin: !!p.admin, directivo: !!p.directivo, notas: act("notas"), graficos: false, menu: true, anotaciones: act("anotaciones"),
       clases: false, agenda: act("agenda"), informes: false, entrevistas: act("entrevistas"), alertas: false, ordenLista: act("ordenLista"), libro: act("notas") && act("libro"), observaciones: false, notasAnio: act("notas") && act("notasAnio"), extensiones: false, borradores: act("borradores"),
+      materiales: act("materiales"), materialesFam: act("app") && act("appMateriales"),
       pruebas: act("pruebas"), ...(act("pruebas") ? { corrigeya: { perfil: await perfilCorrigeYa(db, p.correo) } } : {}),
       ...((await ordenTodos()) ? { ordenTodos: true, cursosOrden: await cursosConOrden(db, anio, jefes) } : {}), anioClases: { inicio: aj.inicioClases, fin: aj.finClases, invInicio: aj.invInicio, invFin: aj.invFin },
       app: {}, tipos: TIPOS_APOYO, medidas: MEDIDAS_APOYO, salaMax: SALA_MAX,
@@ -522,6 +527,7 @@ const PARTES_FIJAS = [
   ["fechas", "SELECT * FROM fechas_curso"], ["profesores", "SELECT correo, nombre, cursos, asignaturas, admin, directivo FROM profesores"], ["entrevistas", "SELECT * FROM entrevistas"],
   ["avisos", "SELECT * FROM avisos"],
 ];
+const MAT_POR_PARTE = 500;
 async function respaldoDiario(db, cuando) {
   const t = new Date(cuando || Date.now());
   const hora = +new Intl.DateTimeFormat("en", { timeZone: "America/Santiago", hour: "numeric", hourCycle: "h23" }).format(t);
@@ -531,11 +537,13 @@ async function respaldoDiario(db, cuando) {
   if (e.dia === dia && e.listo) return 0;
   const hechas = new Set(e.dia === dia ? e.hechas || [] : []);
   const cursos = (await db.prepare("SELECT DISTINCT curso FROM evaluaciones").all()).results.map((r) => r.curso);
-  const partes = [...PARTES_FIJAS.map(([k]) => k), ...cursos.map((c) => "evaluaciones|" + c)].filter((k) => !hechas.has(k));
+  const nMat = (await db.prepare("SELECT COUNT(*) AS n FROM materiales").first()).n;
+  const partes = [...PARTES_FIJAS.map(([k]) => k), ...cursos.map((c) => "evaluaciones|" + c), ...Array.from({ length: Math.ceil(nMat / MAT_POR_PARTE) }, (_, i) => "materiales|" + i)].filter((k) => !hechas.has(k));
   // Pocas partes por minuto (el plan gratis limita las conexiones por vez); el resto, en los minutos siguientes
   for (const k of partes.slice(0, 6)) {
     const fija = PARTES_FIJAS.find(([x]) => x === k);
     const filas = fija ? (await db.prepare(fija[1]).all()).results
+      : k.startsWith("materiales|") ? (await db.prepare(`SELECT ${COLUMNAS_MAT} FROM materiales ORDER BY creado, id LIMIT ? OFFSET ?`).bind(MAT_POR_PARTE, +k.slice(11) * MAT_POR_PARTE).all()).results
       : (await db.prepare("SELECT * FROM evaluaciones WHERE curso = ?").bind(k.slice(13)).all()).results;
     await db.prepare("INSERT INTO respaldo_diario (dia, parte, datos, t) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(dia, parte) DO UPDATE SET datos = ?3, t = ?4")
       .bind(dia, k, JSON.stringify(filas), Date.now()).run();
@@ -947,6 +955,14 @@ async function preparar(db, env) {
     db.prepare("CREATE TABLE IF NOT EXISTS cola_push (endpoint TEXT PRIMARY KEY, t INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS avisos_eval (rut TEXT NOT NULL, ev TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (rut, ev))"),
     db.prepare("CREATE TABLE IF NOT EXISTS avisos (id INTEGER PRIMARY KEY AUTOINCREMENT, titulo TEXT NOT NULL, texto TEXT, nivel TEXT NOT NULL, cursos TEXT NOT NULL DEFAULT '[]', firma TEXT, hasta TEXT, notificar INTEGER NOT NULL DEFAULT 1, celulares INTEGER, autor TEXT NOT NULL, autor_nombre TEXT, t INTEGER NOT NULL, creado INTEGER NOT NULL)"),
+    // Banco de materiales: solo los datos (los archivos quedan en el Google Drive del colegio). «drive» es el código del archivo en Drive
+    db.prepare("CREATE TABLE IF NOT EXISTS materiales (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, tipo TEXT NOT NULL, asignatura TEXT NOT NULL, cursos TEXT NOT NULL DEFAULT '[]', descripcion TEXT, enlace TEXT, archivo TEXT, ext TEXT, bytes INTEGER NOT NULL DEFAULT 0, drive TEXT NOT NULL DEFAULT '', solo_profes INTEGER NOT NULL DEFAULT 0, oculto INTEGER NOT NULL DEFAULT 0, oculto_por TEXT, oculto_t INTEGER, vistas INTEGER NOT NULL DEFAULT 0, busca TEXT NOT NULL DEFAULT '', autor TEXT NOT NULL, autor_nombre TEXT, creado INTEGER NOT NULL, t INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS materiales_creado ON materiales (creado)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS materiales_autor ON materiales (autor, creado)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS materiales_curso (curso TEXT NOT NULL, material TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (curso, material))"),
+    db.prepare("CREATE INDEX IF NOT EXISTS materiales_curso_material ON materiales_curso (material)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS drive_carpetas (asignatura TEXT PRIMARY KEY, id TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS drive_pendientes (drive TEXT PRIMARY KEY, accion TEXT NOT NULL, intentos INTEGER NOT NULL DEFAULT 0, sigue INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL)"),
   ]);
   // Columnas que se agregaron después de la primera versión (una sola vez por base de datos)
   const esquema = (await leerEstado(db, "esquema")) || 1;
@@ -969,14 +985,15 @@ const guardarEstado = (db, k, v) => db.prepare("INSERT INTO estado (k, v) VALUES
 const MODULOS = {
   notas: "Notas", libro: "Pasar al libro de clases", notasAnio: "Notas de todo el año", ordenLista: "Orden de la lista",
   anotaciones: "Anotaciones", entrevistas: "Registro de entrevistas", agenda: "Agenda de pruebas y entregas", borradores: "Guardado automático en el equipo",
-  pruebas: "Pruebas y hojas de respuestas (CorrigeYa)",
-  app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app",
+  pruebas: "Pruebas y hojas de respuestas (CorrigeYa)", materiales: "Banco de materiales",
+  app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app", appMateriales: "Materiales de estudio en la app",
   direccion: "Resumen para directivos",
 };
 // Los de la app (no vienen en el plan «intranet»)
-const MODULOS_APP = ["app", "appNotas", "appEstudiantes", "appAnotaciones", "direccion"];
-// Al instalar, todo parte encendido menos las anotaciones en la app: el colegio decide si las familias las ven
-const MODULOS_APAGADOS = ["appAnotaciones"];
+const MODULOS_APP = ["app", "appNotas", "appEstudiantes", "appAnotaciones", "appMateriales", "direccion"];
+// Al instalar, todo parte encendido menos las anotaciones en la app (el colegio decide si las familias las ven) y el banco
+// de materiales, que tiene dos interruptores: uno para los profesores y otro para que lo vean las familias
+const MODULOS_APAGADOS = ["appAnotaciones", "materiales", "appMateriales"];
 // Las variables de este colegio (las pone cada llamada; las usan los datos del colegio)
 let ENV = {};
 const conApp = (env) => String((env || ENV).PLAN || "").trim().toLowerCase() !== "intranet";
@@ -1142,7 +1159,7 @@ async function fechasProfe(db, q, ruta, d) {
 }
 
 /* ---------- Rutas de los profesores ---------- */
-const MODULO_DE_RUTA = [["/curso/evaluaciones", "notas"], ["/curso/anotaciones", "anotaciones"], ["/curso/entrevistas", "entrevistas"], ["/curso/fecha", "agenda"]];
+const MODULO_DE_RUTA = [["/curso/evaluaciones", "notas"], ["/curso/anotaciones", "anotaciones"], ["/curso/entrevistas", "entrevistas"], ["/curso/fecha", "agenda"], ["/curso/materiales", "materiales"]];
 async function rutaCurso(db, env, req, url) {
   const d = await req.json().catch(() => ({}));
   const ip = req.headers.get("CF-Connecting-IP") || "?";
@@ -1169,6 +1186,567 @@ async function rutaCurso(db, env, req, url) {
   if (p === "/curso/intranet" || p.startsWith("/curso/intranet/")) return intranetProfe(db, q, p, d);
   if (p.startsWith("/curso/anotaciones")) return anotacionesProfe(db, env, q, p, d);
   if (p.startsWith("/curso/entrevistas")) return entrevistasProfe(db, q, p, d);
+  if (p === "/curso/materiales" || p.startsWith("/curso/materiales/")) return materialesProfe(db, env, q, p, d);
+  return { error: "No encontrado", estado: 404 };
+}
+
+/* ==========================================================
+   Banco de materiales: las guías, lecturas y demás materiales que hacen los profesores
+   - En la base van solo los datos (título, tipo, asignatura, cursos, quién lo subió). Los archivos, nunca: la base se
+     llenaría en semanas. Quedan en el Google Drive del colegio, en la carpeta «Banco de materiales», con una subcarpeta
+     por asignatura.
+   - El permiso para usar ese Drive lo entrega un script chico que el colegio publica con su cuenta de Google
+     (publico/admin/drive.gs). Con la clave, da un permiso de una hora que sirve solo para los archivos de este banco
+     («drive.file»), nunca para el resto del Drive. El archivo pasa derecho del navegador a Drive y de Drive al navegador:
+     no queda copia en el servidor.
+   - En Drive no se comparten con nadie: se abren con un enlace firmado que dura 10 minutos y que vuelve a revisar el
+     permiso al usarse. Las familias solo pueden abrir lo de su curso que no es «Solo para profesores» ni está escondido.
+   - Dos interruptores independientes, apagados al inicio: «materiales» (la intranet) y «appMateriales» (la app).
+   ========================================================== */
+const MAT_TIPOS = { guia: "Guía", lectura: "Lectura", presentacion: "Presentación", video: "Video", ejercicios: "Ejercicios", resumen: "Resumen", otro: "Otro" };
+const MAT_MAX = 20 * 1024 * 1024, MAT_POR_DIA = 40, MAT_PAGINA = 40, MAT_EN_APP = 300;
+const DURACION_ARCHIVO = 10 * 60e3, DURACION_BOLETO = 30 * 60e3;
+// Para lo que no es de una asignatura (hábitos de estudio, biblioteca, orientación al apoderado…)
+const MAT_GENERAL = "General";
+const OFFICE = "application/vnd.openxmlformats-officedocument.", ODF = "application/vnd.oasis.opendocument.";
+const MAT_EXT = { pdf: "application/pdf", doc: "application/msword", docx: OFFICE + "wordprocessingml.document", ppt: "application/vnd.ms-powerpoint", pptx: OFFICE + "presentationml.presentation",
+  pps: "application/vnd.ms-powerpoint", ppsx: OFFICE + "presentationml.slideshow", xls: "application/vnd.ms-excel", xlsx: OFFICE + "spreadsheetml.sheet",
+  odt: ODF + "text", odp: ODF + "presentation", ods: ODF + "spreadsheet", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+const SIN_DRIVE = { error: "Por ahora no se pueden subir archivos: falta conectar el Google Drive del colegio. Mientras tanto, comparte un enlace.", estado: 503, sinDrive: true };
+const MAT_LIMITE = { error: `Ya subiste ${MAT_POR_DIA} materiales hoy, que es el máximo por día. Mañana puedes seguir.`, estado: 429 };
+// Todo menos «busca», que se vuelve a armar sola: lo que va en los respaldos
+const COLUMNAS_MAT = "id, titulo, tipo, asignatura, cursos, descripcion, enlace, archivo, ext, bytes, drive, solo_profes, oculto, oculto_por, oculto_t, vistas, autor, autor_nombre, creado, t";
+// Una letra cortada por la mitad (medio emoji) echaría a perder el nombre del archivo al descargarlo
+const letrasEnteras = (s) => s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
+const unaLinea = (v, n) => letrasEnteras(String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n));
+const sinAcentos = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const paraBuscar = (t) => sinAcentos(t).toLowerCase().replace(/[º˚]/g, "°").replace(/\s+/g, " ").trim();
+const listaDe = (s) => { try { const l = JSON.parse(s || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+
+/* ---------- Datos firmados: el enlace de un archivo y el «boleto» de una subida ---------- */
+async function firmarDatos(db, uso, datos, duracion) {
+  const p = b64url(texto(JSON.stringify({ ...datos, e: Date.now() + duracion })));
+  return p + "." + b64url(await crypto.subtle.sign("HMAC", await llaveCurso(db, uso), texto(p)));
+}
+async function leerFirmados(db, uso, t) {
+  try {
+    const m = /^([A-Za-z0-9_-]{8,16000})\.([A-Za-z0-9_-]{20,100})$/.exec(String(t || ""));
+    if (!m || !(await crypto.subtle.verify("HMAC", await llaveCurso(db, uso), deB64url(m[2]), texto(m[1])))) return null;
+    const d = JSON.parse(new TextDecoder().decode(deB64url(m[1])));
+    return d && d.e > Date.now() ? d : null;
+  } catch (e) { return null; }
+}
+
+/* ---------- El Google Drive del colegio ---------- */
+const DRIVE = "https://www.googleapis.com/drive/v3", DRIVE_SUBIR = "https://www.googleapis.com/upload/drive/v3/files";
+const CARPETA_DRIVE = "application/vnd.google-apps.folder", NOMBRE_CARPETA = "Banco de materiales";
+const URL_SCRIPT = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/\s]+\/|a\/[^/\s]+\/macros\/|macros\/)s\/[A-Za-z0-9_-]{10,200}\/exec$/;
+// causa: lo que pasó, para la administración; publico: lo que se le dice al profesor o a la familia. leve: no hace falta avisar
+class ErrorDrive extends Error {
+  constructor(causa, publico, estado, leve) { super(causa); this.causa = causa; this.publico = publico || ""; this.estado = estado || 502; this.leve = !!leve; }
+}
+const DRIVE_MAL = "No se pudo usar el Google Drive del colegio. Inténtalo de nuevo en unos minutos; si sigue igual, avísale a la administración del colegio.";
+// La conexión: la que hizo la administración en /admin/ o, si no hay, la que dejó el instalador (DRIVE_URL y DRIVE_CLAVE)
+async function confDrive(db, env) {
+  const c = await leerEstado(db, "drive"), clave = c && c.url ? await descifrarTexto(db, c.clave) : "";
+  if (clave) return { url: c.url, clave, cuenta: c.cuenta || "", t: c.t || 0 };
+  const url = String((env && env.DRIVE_URL) || "").trim();
+  return URL_SCRIPT.test(url) && env.DRIVE_CLAVE ? { url, clave: String(env.DRIVE_CLAVE).trim(), cuenta: "", t: 0, instalador: true } : null;
+}
+// El permiso de Google dura una hora: se guarda 40 minutos en memoria (y cifrado en la base, para los otros servidores)
+let PERMISO = null;
+async function permisoDrive(db, c, nuevo) {
+  const vigente = (t) => Date.now() - t < 40 * 60e3, de = await huellaCorta(c.url + "|" + c.clave);
+  if (!nuevo && PERMISO && PERMISO.de === de && vigente(PERMISO.t)) return PERMISO.token;
+  if (!nuevo) {
+    const g = await leerEstado(db, "drive_permiso"), token = g && g.de === de && vigente(g.t) ? await descifrarTexto(db, g.c) : "";
+    if (token) { PERMISO = { de, token, t: g.t }; return token; }
+  }
+  const r = await fetch(c.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clave: c.clave, pide: "permiso" }), signal: AbortSignal.timeout(25e3) })
+    .catch((e) => ({ ok: false, status: 0, text: async () => String((e && e.message) || e) }));
+  const t = await r.text().catch(() => "");
+  let j = null; try { j = JSON.parse(t); } catch (e) { j = null; }
+  if (!r.ok || !j || !j.ok || !j.permiso) {
+    throw new ErrorDrive(j && j.error === "clave" ? "El script respondió que la clave no coincide: copia de nuevo el código, pégalo completo y publica una versión nueva («Implementar» → «Gestionar implementaciones» → lápiz → «Nueva versión»)."
+      : r.status === 401 || r.status === 403 || /iniciar sesi|sign in|accounts\.google/i.test(t) ? "Google pidió iniciar sesión: al publicar el script, «Quién tiene acceso» debe ser «Cualquier usuario»."
+      : /autoriza|authoriz|permis/i.test(t) ? "Al script le falta el permiso: ejecuta la función «probar», acepta los permisos y vuelve a intentar."
+      : !r.ok ? causaScript(r, t, "Drive") : `El script respondió algo inesperado${textoRespuesta(t, 120) ? `: «${textoRespuesta(t, 120)}»` : ""}. Revisa que hayas pegado el código completo.`);
+  }
+  PERMISO = { de, token: String(j.permiso), t: Date.now() };
+  await guardarEstado(db, "drive_permiso", { de, c: await cifrarTexto(db, PERMISO.token), t: PERMISO.t });
+  return PERMISO.token;
+}
+async function errorDrive(r) {
+  const t = await r.text().catch(() => "");
+  let e = {}; try { e = JSON.parse(t).error || {}; } catch (x) { e = {}; }
+  const razon = ((e.errors || [])[0] || {}).reason || ((e.details || []).find((x) => x && x.reason) || {}).reason || "", dice = textoRespuesta(e.message || t, 160);
+  if (/storageQuotaExceeded|teamDriveFileLimitExceeded/.test(razon)) return new ErrorDrive("El Google Drive está lleno: borra archivos, vacía la papelera de Drive o amplía el espacio de la cuenta.", "El Google Drive del colegio está lleno. Avísale a la administración; mientras tanto, comparte un enlace.", 507);
+  if (/accessNotConfigured|SERVICE_DISABLED/.test(razon)) return new ErrorDrive("Falta activar «Drive API» en el script: en script.google.com, en «Servicios» (+), agrega «Drive API» y guarda. Después vuelve a probar.");
+  if (/insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientScopes/.test(razon)) return new ErrorDrive("El permiso del script no incluye Drive: pega el manifiesto (appsscript.json), ejecuta «probar», acepta los permisos y publica una versión nueva.");
+  if (r.status === 429 || /ateLimitExceeded/.test(razon)) return new ErrorDrive("Google pidió esperar: hubo muchas solicitudes seguidas.", "Google Drive está recibiendo muchas solicitudes. Espera un minuto e inténtalo de nuevo.", 503, true);
+  if (/cannotDownloadAbusiveFile/.test(razon)) return new ErrorDrive("Google marcó un archivo del banco como peligroso y no deja descargarlo.", "Google marcó este archivo como peligroso y no deja descargarlo.", 403);
+  if (r.status === 401) return new ErrorDrive("Google no aceptó el permiso del script: ejecuta «probar», acepta los permisos y publica una versión nueva.");
+  if (r.status === 404) return new ErrorDrive("Un archivo del banco ya no está en el Google Drive.", "El archivo ya no está en el Google Drive del colegio. Avísale a quien lo subió.", 404);
+  return new ErrorDrive(`Google Drive respondió con el error ${r.status}${dice ? `: ${dice}` : ""}.`);
+}
+// Llama a Drive con el permiso; si Google dice que venció, pide otro una vez. nulo404: si el archivo no está, devuelve null
+async function driveApi(db, c, ruta, o = {}) {
+  const url = ruta.startsWith("https://") ? ruta : DRIVE + ruta + (ruta.startsWith("/files") ? (ruta.includes("?") ? "&" : "?") + "supportsAllDrives=true" : "");
+  const va = async (nuevo) => fetch(url, { method: o.method || "GET", headers: { ...(o.headers || {}), Authorization: "Bearer " + (await permisoDrive(db, c, nuevo)), ...(o.json ? { "Content-Type": "application/json; charset=UTF-8" } : {}) },
+    ...(o.json ? { body: JSON.stringify(o.json) } : {}) });
+  let r;
+  try { r = await va(false); if (r.status === 401) { await r.text().catch(() => ""); r = await va(true); } }
+  catch (e) { throw e instanceof ErrorDrive ? e : new ErrorDrive(`No se pudo conectar con Google Drive: ${textoRespuesta(e && e.message, 120) || "sin respuesta"}.`); }
+  if (r.status === 404 && o.nulo404) { await r.text().catch(() => ""); return null; }
+  if (!r.ok) throw await errorDrive(r);
+  return r;
+}
+async function driveJson(db, c, ruta, o) { const r = await driveApi(db, c, ruta, o); return r && r.json(); }
+// Lo que falló queda anotado para la administración (en /admin/ › «Materiales»); a quien lo estaba usando se le dice algo que le sirva
+async function falloDrive(db, e) {
+  if (!(e instanceof ErrorDrive)) throw e;
+  if (!e.leve) await guardarEstado(db, "drive_error", { t: Date.now(), causa: e.causa }).catch(() => null);
+  return { error: e.publico || DRIVE_MAL, estado: e.estado };
+}
+/* Carpetas: «Banco de materiales» y dentro una por asignatura. Se usan siempre por su código (si el colegio les cambia el
+   nombre o las mueve, siguen sirviendo). Si alguien las botó en Drive, se crean de nuevo. Nunca se toma una carpeta ajena
+   solo porque se llame igual. */
+async function carpetaViva(db, c, id) {
+  const a = id ? await driveJson(db, c, `/files/${encodeURIComponent(id)}?fields=id,trashed`, { nulo404: true }) : null;
+  return !!a && !a.trashed;
+}
+const botarDeDrive = (db, c, id) => driveApi(db, c, `/files/${encodeURIComponent(id)}?fields=id`, { method: "PATCH", json: { trashed: true }, nulo404: true });
+async function carpetaRaiz(db, c) {
+  const antes = await leerEstado(db, "drive_carpeta");
+  if (antes && (await carpetaViva(db, c, antes.id))) return antes;
+  const f = await driveJson(db, c, "/files?fields=id,webViewLink", { method: "POST", json: { name: NOMBRE_CARPETA, mimeType: CARPETA_DRIVE,
+    description: `Los materiales que suben los profesores a la intranet de ${(await cargarColegio(db)).nombre}. La intranet los ordena aquí sola: puedes mirar y descargar, pero no borres ni cambies los archivos.` } });
+  const nueva = { id: f.id, enlace: f.webViewLink || `https://drive.google.com/drive/folders/${f.id}` };
+  // Si dos subidas la crean a la vez, queda una sola
+  const w = await db.prepare("INSERT INTO estado (k, v) VALUES ('drive_carpeta', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1 WHERE v = ?2").bind(JSON.stringify(nueva), antes ? JSON.stringify(antes) : "").run();
+  if (w.meta.changes) return nueva;
+  await botarDeDrive(db, c, nueva.id).catch(() => null);
+  return leerEstado(db, "drive_carpeta");
+}
+async function carpetaDe(db, c, asignatura) {
+  const antes = await db.prepare("SELECT id FROM drive_carpetas WHERE asignatura = ?").bind(asignatura).first();
+  if (antes && (await carpetaViva(db, c, antes.id))) return antes.id;
+  const nueva = await driveJson(db, c, "/files?fields=id", { method: "POST", json: { name: asignatura, mimeType: CARPETA_DRIVE, parents: [(await carpetaRaiz(db, c)).id] } });
+  const w = await db.prepare("INSERT INTO drive_carpetas (asignatura, id) VALUES (?1, ?2) ON CONFLICT(asignatura) DO UPDATE SET id = ?2 WHERE id = ?3").bind(asignatura, nueva.id, antes ? antes.id : "").run();
+  if (w.meta.changes) return nueva.id;
+  await botarDeDrive(db, c, nueva.id).catch(() => null);
+  return (await db.prepare("SELECT id FROM drive_carpetas WHERE asignatura = ?").bind(asignatura).first()).id;
+}
+const limpioArchivo = (s, n) => letrasEnteras(String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n));
+const nombreDescarga = (f) => `${limpioArchivo(f.titulo, 110) || "material"}.${f.ext}`;
+const nombreEnDrive = (f) => `${limpioArchivo(f.titulo, 110) || "material"}${f.autor_nombre ? " - " + limpioArchivo(nombreBonito(f.autor_nombre), 60) : ""}.${f.ext}`;
+/* Lo que hay que hacer en Drive con un archivo (botarlo, o cambiarle el nombre y la carpeta) se anota junto con el cambio
+   en la base y se hace al tiro. Si Google falla en ese momento, se vuelve a intentar solo (cada vez más espaciado). */
+const pendienteDrive = (db, id, accion) => db.prepare("INSERT INTO drive_pendientes (drive, accion, intentos, sigue, t) VALUES (?1, ?2, 0, 0, ?3) ON CONFLICT(drive) DO UPDATE SET accion = CASE WHEN accion = 'borrar' THEN accion ELSE ?2 END, intentos = 0, sigue = 0, t = ?3").bind(id, accion, Date.now());
+async function atenderPendientes(db, env, max, solo) {
+  const l = (await (solo ? db.prepare("SELECT drive, accion, intentos, t FROM drive_pendientes WHERE drive = ?").bind(solo)
+    : db.prepare("SELECT drive, accion, intentos, t FROM drive_pendientes WHERE sigue <= ? ORDER BY sigue LIMIT ?").bind(Date.now(), max)).all()).results;
+  const c = l.length ? await confDrive(db, env) : null;
+  if (!c) return 0;
+  let n = 0;
+  for (const x of l) {
+    try {
+      if (x.accion === "borrar") await botarDeDrive(db, c, x.drive);
+      else await ordenarEnDrive(db, c, x.drive);
+      // (con «t»: si mientras tanto se pidió otro cambio, ese queda pendiente)
+      await db.prepare("DELETE FROM drive_pendientes WHERE drive = ? AND accion = ? AND t = ?").bind(x.drive, x.accion, x.t).run();
+      n++;
+    } catch (e) {
+      const i = x.intentos + 1;
+      await falloDrive(db, e).catch(() => null);
+      await db.prepare("UPDATE drive_pendientes SET intentos = ?, sigue = ? WHERE drive = ?").bind(i, Date.now() + Math.min(2 ** i, 720) * 60e3, x.drive).run().catch(() => null);
+    }
+  }
+  return n;
+}
+async function ordenarEnDrive(db, c, id) {
+  const f = await db.prepare("SELECT titulo, autor_nombre, asignatura, ext FROM materiales WHERE drive = ?").bind(id).first();
+  const a = f ? await driveJson(db, c, `/files/${encodeURIComponent(id)}?fields=id,parents`, { nulo404: true }) : null;
+  if (!a) return;
+  const carpeta = await carpetaDe(db, c, f.asignatura), padres = a.parents || [], fuera = padres.filter((p) => p !== carpeta);
+  await driveApi(db, c, `/files/${encodeURIComponent(id)}?fields=id${padres.includes(carpeta) ? "" : "&addParents=" + encodeURIComponent(carpeta)}${fuera.length ? "&removeParents=" + encodeURIComponent(fuera.join(",")) : ""}`, { method: "PATCH", json: { name: nombreEnDrive(f) } });
+}
+
+/* ---------- Subir un archivo ---------- */
+// Los primeros bytes dicen qué es de verdad: un programa que se llame «guía.pdf» no entra al banco
+function esDeVerdad(ext, b) {
+  const h = hexDe(b.slice(0, 8));
+  if (ext === "pdf") return String.fromCharCode(...b.slice(0, 1024)).includes("%PDF-");
+  if (ext === "jpg" || ext === "jpeg") return h.startsWith("ffd8ff");
+  if (ext === "png") return h === "89504e470d0a1a0a";
+  // Word, PowerPoint, Excel y OpenDocument: un ZIP, o el formato antiguo de Office (también lo usan los que llevan contraseña)
+  return h.startsWith("504b0304") || h === "d0cf11e0a1b11ae1" || (ext === "doc" && h.startsWith("7b5c727466"));
+}
+async function primerosBytes(lector, minimo) {
+  const partes = []; let n = 0;
+  while (n < minimo) { const { value, done } = await lector.read(); if (done) break; partes.push(value); n += value.byteLength; }
+  const u = new Uint8Array(n); let i = 0;
+  for (const p of partes) { u.set(p, i); i += p.byteLength; }
+  return u;
+}
+// El archivo pasa derecho del navegador a Drive, sin juntarse aquí: primero lo que ya se leyó para revisarlo, después el resto
+async function cuerpoExacto(inicio, resto, bytes) {
+  if (typeof FixedLengthStream !== "function") { // (en Node, para las pruebas y la demo)
+    const fin = await primerosBytes(resto.getReader(), Infinity), todo = new Uint8Array(inicio.byteLength + fin.byteLength);
+    todo.set(inicio); todo.set(fin, inicio.byteLength);
+    if (todo.byteLength !== bytes) throw new Error("el archivo llegó incompleto");
+    return { cuerpo: todo };
+  }
+  const { readable, writable } = new FixedLengthStream(bytes);
+  (async () => { const e = writable.getWriter(); await e.write(inicio); e.releaseLock(); await resto.pipeTo(writable); })().catch(() => null);
+  return { cuerpo: readable };
+}
+async function subirADrive(db, c, f, bytes, inicio, resto) {
+  const mime = MAT_EXT[f.ext], carpeta = await carpetaDe(db, c, f.asignatura);
+  const s = await driveApi(db, c, `${DRIVE_SUBIR}?uploadType=resumable&supportsAllDrives=true&fields=id,size`, { method: "POST", json: { name: nombreEnDrive(f), mimeType: mime, parents: [carpeta] },
+    headers: { "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(bytes) } });
+  const destino = s.headers.get("Location") || "";
+  await s.text().catch(() => "");
+  if (!/^https:\/\/[a-z0-9.-]+\.googleapis\.com\//.test(destino)) throw new ErrorDrive("Google Drive no entregó dónde subir el archivo.");
+  const cortada = (e) => new ErrorDrive(`Se cortó la subida: ${textoRespuesta(e && e.message, 120)}`, "Se cortó la conexión mientras subía el archivo. Inténtalo de nuevo.", 502, true);
+  const r = await cuerpoExacto(inicio, resto, bytes).then(({ cuerpo }) => fetch(destino, { method: "PUT", headers: { "Content-Type": mime }, body: cuerpo })).catch((e) => { throw cortada(e); });
+  if (!r.ok) throw await errorDrive(r);
+  const a = await r.json().catch((e) => { throw cortada(e); });
+  if (!a.id) throw new ErrorDrive("Google Drive no confirmó un archivo.");
+  if (a.size != null && +a.size !== bytes) { await botarDeDrive(db, c, a.id).catch(() => null); throw cortada(new Error("llegó incompleto")); }
+  return a.id;
+}
+// Cupo del día: se toma antes de subir (dos subidas a la vez no se lo saltan) y se devuelve si algo falla
+async function tomarCupo(db, k) {
+  const r = await db.prepare("INSERT INTO intentos (ip, fallos, hasta) VALUES (?1, 1, 0) ON CONFLICT(ip) DO UPDATE SET fallos = fallos + 1 RETURNING fallos").bind(k).all();
+  if (((r.results || [])[0] || {}).fallos <= MAT_POR_DIA) return true;
+  await devolverCupo(db, k);
+  return false;
+}
+const devolverCupo = (db, k) => db.prepare("UPDATE intentos SET fallos = fallos - 1 WHERE ip = ? AND fallos > 0").bind(k).run().catch(() => null);
+const cupoMat = (correo, cambio) => `${cambio ? "matcambio" : "mat"}|${correo}|${hoyChile()}`;
+const usadosHoy = async (db, correo) => ((await db.prepare("SELECT fallos FROM intentos WHERE ip = ?").bind(cupoMat(correo)).first()) || {}).fallos || 0;
+
+async function limpiarMaterial(db, d, antes) {
+  const titulo = unaLinea(d.titulo, 120), descripcion = letrasEnteras(String(d.descripcion == null ? "" : d.descripcion).replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 600));
+  if (titulo.length < 3) return { error: "Escribe el título del material.", estado: 400 };
+  if (!Object.prototype.hasOwnProperty.call(MAT_TIPOS, String(d.tipo))) return { error: "Elige el tipo de material.", estado: 400 };
+  const cat = await catalogoPruebas(db), pedidos = new Set((Array.isArray(d.cursos) ? d.cursos : []).map(String));
+  const cursos = [...new Set([...cat.map((c) => c.curso), ...(antes ? listaDe(antes.cursos) : [])])].filter((c) => pedidos.has(c));
+  if (!cursos.length) return { error: "Elige al menos un curso.", estado: 400 };
+  const asignatura = unaLinea(d.asignatura, 80);
+  if (!asignatura) return { error: "Elige la asignatura.", estado: 400 };
+  const hay = [MAT_GENERAL, ...cat.filter((c) => pedidos.has(c.curso)).flatMap((c) => c.asignaturas.map((a) => a.nombre)), ...(antes ? [antes.asignatura] : [])];
+  if (!hay.includes(asignatura)) return { error: `${asignatura} no está entre las asignaturas de ${cursos.length === 1 ? "ese curso" : "esos cursos"}.`, estado: 400 };
+  if (PARECE_TOKEN.test(titulo) || PARECE_TOKEN.test(descripcion)) return { error: "El texto parece incluir una clave. No se guardó.", estado: 400 };
+  return { titulo, tipo: String(d.tipo), asignatura, cursos, descripcion, soloProfes: !!d.soloProfes };
+}
+function limpiarEnlace(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return { error: "Elige un archivo o pega un enlace.", estado: 400 };
+  if (s.length > 500) return { error: "El enlace es demasiado largo (máximo 500 letras).", estado: 400 };
+  let u; try { u = new URL(s); } catch (e) { u = null; }
+  if (!u || /\s/.test(s) || u.protocol !== "https:" || u.username || u.password || !/\.[a-z][a-z0-9-]*[a-z0-9]$/i.test(u.hostname)) return { error: "Revisa el enlace: tiene que partir con https:// (por ejemplo, https://www.youtube.com/…).", estado: 400 };
+  return { enlace: u.href };
+}
+function limpiarArchivo(a) {
+  const nombre = letrasEnteras(String(a.nombre || "").replace(/[\u0000-\u001f]/g, "").trim().slice(-160)), ext = ((/\.([a-z0-9]{2,5})$/i.exec(nombre) || [])[1] || "").toLowerCase(), bytes = Math.round(+a.bytes);
+  if (!Object.prototype.hasOwnProperty.call(MAT_EXT, ext)) return { error: "Ese tipo de archivo no se puede subir. Sirven PDF, Word, PowerPoint, Excel, OpenDocument, JPG y PNG.", estado: 400 };
+  if (!(bytes > 0)) return { error: "El archivo está vacío.", estado: 400 };
+  if (bytes > MAT_MAX) return { error: "El archivo pesa más de 20 MB. Achícalo (por ejemplo, guárdalo como PDF) o compártelo con un enlace.", estado: 413 };
+  return { nombre, ext, bytes };
+}
+
+/* ---------- Profesores: ver, subir, editar y borrar ---------- */
+const matPublico = (f, yo) => ({ id: f.id, titulo: f.titulo, tipo: f.tipo, asignatura: f.asignatura, cursos: listaDe(f.cursos), descripcion: f.descripcion || "", soloProfes: !!f.solo_profes, enlace: f.enlace || "", ext: f.ext || "", bytes: f.bytes || 0,
+  autor: nombreBonito(f.autor_nombre || ""), t: f.creado, mio: f.autor === yo, ...(f.autor === yo ? { oculto: !!f.oculto, vistas: f.vistas || 0, archivo: f.archivo || "" } : {}) });
+// Filtros que comparten el banco de los profesores y el panel: texto (sin tildes, todas las palabras), curso, asignatura y tipo
+function filtrosMat(d) {
+  const w = [], a = [], pon = (sql, ...x) => { w.push(sql); a.push(...x); };
+  const curso = unaLinea(d.curso, 60), asig = unaLinea(d.asignatura, 80);
+  if (curso) pon("EXISTS (SELECT 1 FROM materiales_curso c WHERE c.curso = ? AND c.material = m.id)", curso);
+  if (asig) pon("m.asignatura = ?", asig);
+  if (Object.prototype.hasOwnProperty.call(MAT_TIPOS, String(d.tipo))) pon("m.tipo = ?", String(d.tipo));
+  paraBuscar(String(d.buscar || "").slice(0, 120)).split(" ").filter(Boolean).slice(0, 8).forEach((p) => pon("instr(m.busca, ?) > 0", p));
+  return { w, a, pon };
+}
+async function paginaMat(db, f, pagina, total) {
+  const donde = f.w.length ? " WHERE " + f.w.join(" AND ") : "", p = Math.max(0, Math.min(500, Math.floor(+pagina) || 0));
+  if (total == null) total = (await db.prepare(`SELECT COUNT(*) AS n FROM materiales m${donde}`).bind(...f.a).first()).n;
+  const filas = (await db.prepare(`SELECT m.* FROM materiales m${donde} ORDER BY m.creado DESC, m.id LIMIT ? OFFSET ?`).bind(...f.a, MAT_PAGINA, p * MAT_PAGINA).all()).results;
+  return { total, pagina: p, filas, mas: total > (p + 1) * MAT_PAGINA };
+}
+// Cuántos hay de cada asignatura, y de esos cuántos son míos, en una sola pasada (para las pestañas y el filtro)
+async function resumenMat(db, yo) {
+  const l = (await db.prepare("SELECT asignatura, COUNT(*) AS n, SUM(CASE WHEN autor = ?1 THEN 1 ELSE 0 END) AS mios FROM materiales WHERE ?1 = '' OR oculto = 0 OR autor = ?1 GROUP BY asignatura").bind(yo).all()).results;
+  return { todo: l.reduce((s, x) => s + x.n, 0), mios: l.reduce((s, x) => s + x.mios, 0), asignaturas: l.map((x) => x.asignatura).sort((a, b) => (a === MAT_GENERAL) - (b === MAT_GENERAL) || a.localeCompare(b, "es")) };
+}
+const nuevoIdMat = () => b64url(crypto.getRandomValues(new Uint8Array(12)));
+async function materialesProfe(db, env, q, ruta, d) {
+  const p = q.profe, yo = p.correo;
+  if (ruta === "/curso/materiales") {
+    const f = filtrosMat(d), n = await resumenMat(db, yo), libre = !f.w.length;
+    // Lo escondido por el equipo directivo solo lo sigue viendo quien lo subió
+    f.pon("(m.oculto = 0 OR m.autor = ?)", yo);
+    if (d.mios) f.pon("m.autor = ?", yo);
+    const { total, pagina, filas, mas } = await paginaMat(db, f, d.pagina, libre ? (d.mios ? n.mios : n.todo) : null);
+    return { ...n, total, pagina, mas, materiales: filas.map((x) => matPublico(x, yo)), archivos: !!(await confDrive(db, env)), quedan: Math.max(0, MAT_POR_DIA - (await usadosHoy(db, yo))) };
+  }
+  const fila = d.id ? await db.prepare("SELECT * FROM materiales WHERE id = ?").bind(String(d.id).slice(0, 40)).first() : null;
+  if (d.id && (!fila || (fila.oculto && fila.autor !== yo))) return { error: "Ese material ya no está en el banco.", estado: 404 };
+  if (ruta === "/curso/materiales/archivo") return entregarArchivo(db, env, fila, { r: fila && fila.autor === yo ? "x" : "p" });
+  if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
+  if (fila && fila.autor !== yo) return { error: `Este material es de ${nombreBonito(fila.autor_nombre) || "otra persona"}: solo quien lo subió puede ${ruta.endsWith("/borrar") ? "borrarlo" : "cambiarlo"}.`, estado: 403 };
+  if (ruta === "/curso/materiales/borrar") {
+    if (!fila) return { error: "Falta el material.", estado: 400 };
+    await borrarMaterial(db, env, fila, yo);
+    return { ok: true };
+  }
+  if (ruta !== "/curso/materiales/guardar") return { error: "No encontrado", estado: 404 };
+  const x = await limpiarMaterial(db, d, fila);
+  if (x.error) return x;
+  if (!fila) {
+    if (await db.prepare("SELECT 1 FROM materiales WHERE autor = ? AND titulo = ? AND creado > ?").bind(yo, x.titulo, Date.now() - 60e3).first()) return { error: "Ya subiste un material con ese título hace un momento: revisa si ya está en el banco.", estado: 409 };
+    if ((await usadosHoy(db, yo)) >= MAT_POR_DIA) return MAT_LIMITE;
+  }
+  // Con un archivo (nuevo, o para reemplazar el que tenía): aquí se revisan los datos y se entrega un «boleto» para subirlo
+  if (d.archivo && typeof d.archivo === "object") {
+    if (fila && !fila.drive) return { error: "Este material es un enlace. Si quieres compartir un archivo, súbelo como un material nuevo.", estado: 400 };
+    const a = limpiarArchivo(d.archivo);
+    if (a.error) return a;
+    if (!(await confDrive(db, env))) return SIN_DRIVE;
+    return { ok: true, boleto: await firmarDatos(db, "subir-material", { u: yo, id: fila ? fila.id : nuevoIdMat(), cambia: !!fila, x, a }, DURACION_BOLETO) };
+  }
+  if (fila && fila.drive) return guardarMaterial(db, env, p, x, { fila });
+  const l = limpiarEnlace(d.enlace);
+  if (l.error) return l;
+  if (fila) return guardarMaterial(db, env, p, x, { fila, enlace: l.enlace });
+  const k = cupoMat(yo);
+  if (!(await tomarCupo(db, k))) return MAT_LIMITE;
+  try { return await guardarMaterial(db, env, p, x, { id: nuevoIdMat(), enlace: l.enlace }); }
+  catch (e) { await devolverCupo(db, k); throw e; }
+}
+// El archivo llega solo en el cuerpo (no en JSON): la sesión y el boleto van en las cabeceras
+async function subirMaterial(db, env, req) {
+  const m = /^Sesion\s+(.+)$/.exec(req.headers.get("Authorization") || ""), q = m ? await quienCurso(db, m[1]) : null;
+  if (!q) return { error: "La sesión venció o ya no estás en la lista del colegio. Vuelve a entrar.", estado: 401, salir: true };
+  if (!(await moduloActivo(db, "materiales"))) return { error: "Esta parte no está activa en tu colegio.", estado: 403, apagada: true };
+  if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
+  const b = await leerFirmados(db, "subir-material", req.headers.get("X-Boleto")), yo = q.profe.correo;
+  if (!b || b.u !== yo) return { error: "La subida venció. Toca el botón otra vez.", estado: 400 };
+  const { x, a } = b, largo = +(req.headers.get("Content-Length") || 0);
+  if (!req.body || (largo && largo !== a.bytes)) return { error: "El archivo llegó incompleto. Inténtalo de nuevo.", estado: 400 };
+  const fila = await db.prepare("SELECT * FROM materiales WHERE id = ?").bind(b.id).first();
+  if (fila && fila.autor === yo && !b.cambia) return { ok: true, id: b.id }; // la misma subida, repetida: ya estaba
+  if (b.cambia ? !fila || fila.autor !== yo || !fila.drive : !!fila) return { error: "Ese material ya no está en el banco.", estado: 404 };
+  const c = await confDrive(db, env);
+  if (!c) return SIN_DRIVE;
+  const k = cupoMat(yo, b.cambia);
+  if (!(await tomarCupo(db, k))) return b.cambia ? { error: "Hoy ya cambiaste muchos archivos. Mañana puedes seguir.", estado: 429 } : MAT_LIMITE;
+  let drive = "", listo = false;
+  try {
+    const lector = req.body.getReader(), inicio = await primerosBytes(lector, Math.min(1024, a.bytes));
+    if (!esDeVerdad(a.ext, inicio)) {
+      await lector.cancel().catch(() => null);
+      return { error: `Ese archivo no es de verdad un .${a.ext}, o está dañado. Ábrelo en tu computador, guárdalo de nuevo e inténtalo otra vez.`, estado: 400 };
+    }
+    lector.releaseLock();
+    drive = await subirADrive(db, c, { ...x, autor_nombre: q.profe.nombre || "", ext: a.ext }, a.bytes, inicio, req.body);
+    const r = await guardarMaterial(db, env, q.profe, x, { fila, id: b.id, archivo: { ...a, drive } });
+    listo = true;
+    return r;
+  } catch (e) { return await falloDrive(db, e); }
+  finally {
+    if (!listo) {
+      await devolverCupo(db, k);
+      // El archivo alcanzó a llegar a Drive pero no quedó en el banco: se saca de ahí
+      if (drive) await pendienteDrive(db, drive, "borrar").run().catch(() => null);
+    }
+  }
+}
+async function guardarMaterial(db, env, p, x, { fila, id, enlace, archivo }) {
+  const t = Date.now(), autor = p.nombre || p.correo, cursos = JSON.stringify(x.cursos), ops = [];
+  const busca = paraBuscar([x.titulo, MAT_TIPOS[x.tipo], x.asignatura, x.cursos.join(" "), x.descripcion, autor].join(" ")).slice(0, 3000);
+  if (fila) {
+    id = fila.id;
+    await guardarAntes(db, "materiales", id, x.cursos[0], "cambiar", fila, p.correo);
+    ops.push(db.prepare("UPDATE materiales SET titulo = ?, tipo = ?, asignatura = ?, cursos = ?, descripcion = ?, solo_profes = ?, busca = ?, autor_nombre = ?, t = ? WHERE id = ?").bind(x.titulo, x.tipo, x.asignatura, cursos, x.descripcion, x.soloProfes ? 1 : 0, busca, autor, t, id));
+    if (enlace) ops.push(db.prepare("UPDATE materiales SET enlace = ? WHERE id = ?").bind(enlace, id));
+    if (archivo) ops.push(db.prepare("UPDATE materiales SET archivo = ?, ext = ?, bytes = ?, drive = ? WHERE id = ?").bind(archivo.nombre, archivo.ext, archivo.bytes, archivo.drive, id));
+    if (archivo && fila.drive) ops.push(pendienteDrive(db, fila.drive, "borrar"));
+    else if (fila.drive && (fila.titulo !== x.titulo || fila.asignatura !== x.asignatura)) ops.push(pendienteDrive(db, fila.drive, "ordenar"));
+  } else {
+    ops.push(db.prepare("INSERT INTO materiales (id, titulo, tipo, asignatura, cursos, descripcion, enlace, archivo, ext, bytes, drive, solo_profes, busca, autor, autor_nombre, creado, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, x.titulo, x.tipo, x.asignatura, cursos, x.descripcion, enlace || "", archivo ? archivo.nombre : "", archivo ? archivo.ext : "", archivo ? archivo.bytes : 0, archivo ? archivo.drive : "", x.soloProfes ? 1 : 0, busca, p.correo, autor, t, t));
+  }
+  // Una fila por curso, con la fecha desde la que ese curso lo puede ver (la app la usa para marcar lo nuevo)
+  ops.push(db.prepare("DELETE FROM materiales_curso WHERE material = ?1 AND curso NOT IN (SELECT value FROM json_each(?2))").bind(id, cursos),
+    db.prepare("INSERT OR IGNORE INTO materiales_curso (curso, material, t) SELECT value, ?1, ?2 FROM json_each(?3)").bind(id, t, cursos));
+  if (fila && fila.solo_profes && !x.soloProfes) ops.push(db.prepare("UPDATE materiales_curso SET t = ? WHERE material = ?").bind(t, id));
+  await db.batch(ops);
+  if (fila && fila.drive) await atenderPendientes(db, env, 1, fila.drive).catch(() => 0);
+  return { ok: true, id };
+}
+async function borrarMaterial(db, env, f, correo) {
+  await guardarAntes(db, "materiales", f.id, listaDe(f.cursos)[0], "borrar", f, correo);
+  await db.batch([db.prepare("DELETE FROM materiales WHERE id = ?").bind(f.id), db.prepare("DELETE FROM materiales_curso WHERE material = ?").bind(f.id), ...(f.drive ? [pendienteDrive(db, f.drive, "borrar")] : [])]);
+  if (f.drive) await atenderPendientes(db, env, 1, f.drive).catch(() => 0);
+}
+
+/* ---------- Abrir un archivo: enlace firmado de 10 minutos ----------
+   r: «p» un profesor (lo que está a la vista), «x» quien lo subió o el equipo directivo, «f» una familia (con su curso).
+   El permiso se vuelve a revisar al abrirlo. Sin nombres ni RUT en la dirección. */
+const enlaceArchivo = async (db, f, quien) => `/archivo/${await firmarDatos(db, "archivo", { m: f.id, ...quien }, DURACION_ARCHIVO)}/${encodeURIComponent(nombreDescarga(f))}`;
+// Antes de entregar el enlace se mira que el archivo siga en Drive: si algo falla, el aviso sale en la misma página
+async function entregarArchivo(db, env, f, quien) {
+  if (!f) return { error: "Falta el material.", estado: 400 };
+  if (!f.drive) return { error: "Ese material no tiene un archivo.", estado: 400 };
+  const c = await confDrive(db, env);
+  if (!c) return { error: "Los archivos no están disponibles por ahora: falta conectar el Google Drive del colegio.", estado: 503 };
+  try {
+    const a = await driveJson(db, c, `/files/${encodeURIComponent(f.drive)}?fields=id,trashed`, { nulo404: true });
+    if (!a || a.trashed) throw new ErrorDrive(a ? `Alguien borró a mano «${f.titulo}» en el Google Drive. Se puede recuperar de la papelera de Drive (dura 30 días).` : `El archivo de «${f.titulo}» ya no está en el Google Drive de la cuenta conectada.`,
+      "El archivo ya no está en el Google Drive del colegio. Avísale a quien lo subió.", 404);
+  } catch (e) { return falloDrive(db, e); }
+  return { url: await enlaceArchivo(db, f, quien) };
+}
+const paginaArchivo = (titulo, detalle, estado) => new Response(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titulo}</title>
+<body style="font:17px/1.5 Inter,system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f4f5f7;color:#151821;text-align:center;padding:1.5rem;box-sizing:border-box"><main style="max-width:26rem"><h1 style="font-size:1.35rem;margin:0 0 .5rem">${titulo}</h1><p style="margin:0;color:#4a5160">${detalle}</p></main></body></html>`,
+  { status: estado, headers: { ...CABECERAS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+async function abrirArchivo(db, env, req, url) {
+  if (req.method !== "GET" && req.method !== "HEAD") return paginaArchivo("No se puede abrir así", "Vuelve a la intranet o a la app y toca de nuevo el material.", 405);
+  if (env.SUSPENDIDO === "1") return paginaArchivo("Los materiales no están disponibles", "La intranet del colegio está suspendida por ahora.", 503);
+  const t = await leerFirmados(db, "archivo", url.pathname.split("/")[2]);
+  if (!t) return paginaArchivo("Este enlace ya venció", "Por seguridad, cada enlace dura 10 minutos. Vuelve a la intranet o a la app y toca de nuevo el material.", 410);
+  const f = await db.prepare("SELECT * FROM materiales WHERE id = ?").bind(String(t.m)).first(), mo = (await cargarColegio(db, env)).modulos;
+  const puede = !!f && !!f.drive && (t.r === "x" || (t.r === "p" && mo.materiales && !f.oculto) || (t.r === "f" && mo.app && mo.appMateriales && !f.oculto && !f.solo_profes && listaDe(f.cursos).includes(t.c)));
+  if (!puede) return paginaArchivo("Este material ya no está disponible", "Lo borraron o lo cambiaron hace poco.", 404);
+  const nombre = nombreDescarga(f), codif = encodeURIComponent(nombre).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  const h = new Headers({ ...CABECERAS, "Content-Type": MAT_EXT[f.ext] || "application/octet-stream", "Cache-Control": "private, no-store", "Accept-Ranges": "bytes", "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Content-Disposition": `attachment; filename="${sinAcentos(nombre).replace(/[^A-Za-z0-9._ -]+/g, "_")}"; filename*=UTF-8''${codif}` });
+  if (req.method === "HEAD") { h.set("Content-Length", String(f.bytes)); return new Response(null, { headers: h }); }
+  const c = await confDrive(db, env);
+  if (!c) return paginaArchivo("El archivo no está disponible por ahora", "Falta conectar el Google Drive del colegio. Avísale a la administración.", 503);
+  try {
+    const rango = /^bytes=(\d+-\d*|-\d+)$/.exec(req.headers.get("Range") || "");
+    const r = await driveApi(db, c, `/files/${encodeURIComponent(f.drive)}?alt=media`, { headers: { "Accept-Encoding": "identity", ...(rango ? { Range: rango[0] } : {}) } });
+    // El tamaño solo se copia si Google lo manda sin comprimir (si no, no coincidiría)
+    if (!r.headers.get("Content-Encoding")) ["Content-Length", "Content-Range"].forEach((k) => { const v = r.headers.get(k); if (v) h.set(k, v); });
+    return new Response(r.body, { status: r.status === 206 ? 206 : 200, headers: h });
+  } catch (e) {
+    if (!(e instanceof ErrorDrive)) console.log("archivo", e && e.stack);
+    const x = e instanceof ErrorDrive ? await falloDrive(db, e) : { error: "Algo falló en el servidor. Inténtalo de nuevo.", estado: 500 };
+    return paginaArchivo("No se pudo abrir el archivo", x.error, x.estado);
+  }
+}
+
+/* ---------- Familias y estudiantes ---------- */
+const VE_FAMILIA = "m.oculto = 0 AND m.solo_profes = 0";
+async function materialesFamilia(db, curso) {
+  const filas = (await db.prepare(`SELECT m.id, m.titulo, m.tipo, m.asignatura, m.descripcion, m.enlace, m.ext, m.bytes, m.autor_nombre, c.t FROM materiales_curso c JOIN materiales m ON m.id = c.material WHERE c.curso = ? AND ${VE_FAMILIA} ORDER BY c.t DESC LIMIT ?`).bind(curso, MAT_EN_APP + 1).all()).results;
+  const cat = ((await catalogoPruebas(db)).find((c) => c.curso === curso) || { asignaturas: [] }).asignaturas.map((a) => a.nombre), pos = (a) => (a === MAT_GENERAL ? 1000 : (cat.indexOf(a) + 1) || 999), por = new Map();
+  for (const f of filas.slice(0, MAT_EN_APP)) {
+    if (!por.has(f.asignatura)) por.set(f.asignatura, []);
+    por.get(f.asignatura).push({ id: f.id, titulo: f.titulo, tipo: f.tipo, descripcion: f.descripcion || "", autor: nombreBonito(f.autor_nombre || ""), t: f.t, ...(f.enlace ? { enlace: f.enlace } : { ext: f.ext, bytes: f.bytes }) });
+  }
+  return { hayMas: filas.length > MAT_EN_APP, asignaturas: [...por].sort((a, b) => pos(a[0]) - pos(b[0]) || a[0].localeCompare(b[0], "es")).map(([nombre, materiales]) => ({ nombre, materiales })) };
+}
+// Al abrir un material se revisa que sea del curso del estudiante, y se cuenta
+async function abrirMaterialFamilia(db, env, est, d) {
+  const f = await db.prepare(`SELECT m.* FROM materiales_curso c JOIN materiales m ON m.id = c.material WHERE c.curso = ? AND m.id = ? AND ${VE_FAMILIA}`).bind(est.curso, String(d.id || "").slice(0, 40)).first();
+  if (!f) return { error: "Ese material ya no está disponible para este curso.", estado: 404 };
+  const r = f.drive ? await entregarArchivo(db, env, f, { r: "f", c: est.curso }) : { enlace: f.enlace };
+  if (!r.error) await db.prepare("UPDATE materiales SET vistas = vistas + 1 WHERE id = ?").bind(f.id).run();
+  return r;
+}
+
+/* ---------- Panel: UTP y dirección (cuentas con «Directivo» o «Administración») ---------- */
+async function panelMateriales(db, env, req, url) {
+  const d = await req.json().catch(() => ({})), q = await quienCurso(db, d.sesion);
+  if (!q) return { error: "La sesión venció. Vuelve a entrar.", estado: 401, salir: true };
+  const p = q.profe, ruta = url.pathname;
+  if (!p.admin && !p.directivo) return { error: "Esta parte es para UTP y dirección.", estado: 403 };
+  if (ruta === "/panel/materiales") {
+    const f = filtrosMat(d), profe = normalizarCorreo(d.profesor), n = await resumenMat(db, "");
+    if (profe) f.pon("m.autor = ?", profe);
+    if (d.ver === "ocultos") f.pon("m.oculto = 1");
+    if (d.ver === "profes") f.pon("m.solo_profes = 1");
+    const { total, pagina, filas, mas } = await paginaMat(db, f, d.pagina, f.w.length ? null : n.todo), mo = (await cargarColegio(db, env)).modulos, anio = anioEscolar();
+    // Cuánto ha subido cada quien. Salen todos los que hacen clases, también con 0; las cuentas de dirección sin cursos, solo si subieron algo
+    const de = new Map((await db.prepare("SELECT autor, MAX(autor_nombre) AS nombre, COUNT(*) AS n, SUM(CASE WHEN creado >= ? THEN 1 ELSE 0 END) AS este, MAX(creado) AS ultimo, SUM(vistas) AS vistas FROM materiales GROUP BY autor").bind(Date.UTC(anio, 0, 1, 3)).all()).results.map((x) => [x.autor, x]));
+    const lista = (await db.prepare("SELECT correo, nombre, cursos, admin, directivo FROM profesores").all()).results.filter((x) => de.has(x.correo) || !(x.admin || x.directivo) || listaDe(x.cursos).length);
+    const profesores = [...lista.map((x) => ({ correo: x.correo, nombre: nombreBonito(x.nombre || x.correo) })), ...[...de.keys()].filter((c) => !lista.some((x) => x.correo === c)).map((c) => ({ correo: c, nombre: nombreBonito(de.get(c).nombre || c), salio: true }))]
+      .map((x) => { const y = de.get(x.correo) || {}; return { ...x, n: y.n || 0, este: y.este || 0, ultimo: y.ultimo || 0, vistas: y.vistas || 0 }; }).sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es"));
+    return { total, pagina, mas, todo: n.todo, asignaturas: n.asignaturas, profesores, anio, activo: { intranet: !!mo.materiales, familias: !!(mo.app && mo.appMateriales) },
+      materiales: filas.map((x) => ({ ...matPublico(x, ""), correo: x.autor, oculto: !!x.oculto, ocultoPor: x.oculto_por || "", vistas: x.vistas || 0 })) };
+  }
+  const f = await db.prepare("SELECT * FROM materiales WHERE id = ?").bind(String(d.id || "").slice(0, 40)).first();
+  if (!f) return { error: "Ese material ya no está en el banco.", estado: 404 };
+  if (ruta === "/panel/materiales/archivo") return entregarArchivo(db, env, f, { r: "x" });
+  if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
+  const cual = `«${f.titulo}», de ${f.autor_nombre || f.autor}`;
+  if (ruta === "/panel/materiales/ocultar") {
+    const t = Date.now(), si = !!d.ocultar;
+    await db.batch([db.prepare("UPDATE materiales SET oculto = ?, oculto_por = ?, oculto_t = ? WHERE id = ?").bind(si ? 1 : 0, si ? nombreBonito(p.nombre || p.correo) : "", si ? t : 0, f.id),
+      // Al volver a mostrarlo, las familias lo ven como nuevo (pudo quedar escondido antes de que lo abrieran)
+      ...(!si && f.oculto ? [db.prepare("UPDATE materiales_curso SET t = ? WHERE material = ?").bind(t, f.id)] : [])]);
+    await registrar(db, p.correo, si ? "material escondido" : "material a la vista", cual);
+    return { ok: true };
+  }
+  if (ruta === "/panel/materiales/borrar") {
+    await borrarMaterial(db, env, f, p.correo);
+    await registrar(db, p.correo, "material borrado", cual);
+    return { ok: true };
+  }
+  return { error: "No encontrado", estado: 404 };
+}
+
+/* ---------- Conectar el Google Drive del colegio (solo «Administración», en /admin/ › «Materiales») ---------- */
+const quienDrive = (db, c) => driveJson(db, c, "/about?fields=user(emailAddress),storageQuota(limit,usage)").then((a) => ({ cuenta: (a.user || {}).emailAddress || "", usado: +(a.storageQuota || {}).usage || 0, total: +(a.storageQuota || {}).limit || 0 }));
+const contarArchivos = (db) => db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM materiales WHERE drive <> ''").first();
+async function estadoDrive(db, env, probar) {
+  const c = await confDrive(db, env), n = await contarArchivos(db);
+  let error = c ? await leerEstado(db, "drive_error") : null, carpeta = c ? await leerEstado(db, "drive_carpeta") : null, quien = null;
+  if (c && probar) {
+    try {
+      quien = await quienDrive(db, c); carpeta = await carpetaRaiz(db, c); error = null;
+      await db.prepare("DELETE FROM estado WHERE k = 'drive_error'").run();
+    } catch (e) { if (!(e instanceof ErrorDrive)) throw e; await falloDrive(db, e); error = { t: Date.now(), causa: e.causa }; }
+  }
+  return { conectado: !!c, instalador: !!(c && c.instalador), cuenta: (quien && quien.cuenta) || (c ? c.cuenta : ""), desde: c ? c.t : 0, carpeta: carpeta ? carpeta.enlace : "", archivos: n.n, bytes: n.bytes, error,
+    ...(quien ? { espacio: { usado: quien.usado, total: quien.total } } : {}), pendientes: (await db.prepare("SELECT COUNT(*) AS n FROM drive_pendientes").first()).n };
+}
+async function driveColegio(db, env, ruta, d, yo) {
+  if (ruta === "/colegio/materiales/drive") return estadoDrive(db, env, !!d.probar);
+  // La clave que va dentro del código del script: se inventa aquí, una vez, y queda guardada cifrada
+  if (ruta === "/colegio/materiales/drive/clave") {
+    let clave = d.nueva ? "" : await descifrarTexto(db, await leerEstado(db, "drive_clave"));
+    if (!clave) { clave = b64url(crypto.getRandomValues(new Uint8Array(30))).replace(/^[-_]+/, "a"); await guardarEstado(db, "drive_clave", await cifrarTexto(db, clave)); }
+    return { clave };
+  }
+  if (ruta === "/colegio/materiales/drive/conectar") {
+    const url = String(d.url || "").trim().split(/[?#]/)[0], clave = await descifrarTexto(db, await leerEstado(db, "drive_clave")), c = { url, clave };
+    if (/^https:\/\/script\.google\.com\/.+\/dev$/.test(url)) return { error: "Esa es la dirección de prueba: usa la que termina en /exec («Implementar» → «Gestionar implementaciones»).", estado: 400 };
+    if (!URL_SCRIPT.test(url)) return { error: "Pega la dirección completa del script: parte con https://script.google.com/ y termina en /exec.", estado: 400 };
+    if (!clave) return { error: "Primero copia el código del script: ahí va la clave.", estado: 400 };
+    try {
+      const { cuenta } = await quienDrive(db, c), antes = await leerEstado(db, "drive_carpeta"), viva = !!antes && (await carpetaViva(db, c, antes.id)), n = await contarArchivos(db);
+      // Con otra cuenta o con un script nuevo, Google no deja ver los archivos que se subieron con el anterior
+      if (antes && !viva && n.n && !d.confirmar) return { confirmar: true, archivos: n.n, cuenta };
+      if (antes && !viva) await db.batch([db.prepare("DELETE FROM estado WHERE k = 'drive_carpeta'"), db.prepare("DELETE FROM drive_carpetas")]);
+      await carpetaRaiz(db, c);
+      await guardarEstado(db, "drive", { url, clave: await cifrarTexto(db, clave), cuenta, t: Date.now(), por: yo });
+      await db.batch([db.prepare("DELETE FROM estado WHERE k = 'drive_error'"), db.prepare("UPDATE drive_pendientes SET sigue = 0")]);
+      await registrar(db, yo, "drive conectado", cuenta);
+      return { ok: true, ...(await estadoDrive(db, env, true)) };
+    } catch (e) { if (!(e instanceof ErrorDrive)) throw e; return { error: e.causa, estado: 400 }; }
+  }
+  if (ruta === "/colegio/materiales/drive/desconectar") {
+    await db.prepare("DELETE FROM estado WHERE k IN ('drive', 'drive_permiso', 'drive_error')").run();
+    PERMISO = null;
+    await registrar(db, yo, "drive desconectado", "");
+    return { ok: true, ...(await estadoDrive(db, env, false)) };
+  }
   return { error: "No encontrado", estado: 404 };
 }
 
@@ -1196,7 +1774,7 @@ async function adminColegio(db, env, req, url) {
     const cat = await catalogoPruebas(db);
     return { anio, yo, version: VERSION, colegio: col, ajustes: { pesoProceso: aj.pesoProceso, segundoSemestre: aj.segundoSemestre }, faltas: await leerFaltas(db), faltasPropias: Array.isArray(await leerEstado(db, "faltas")),
       modulos: MODULOS, modulosApp: MODULOS_APP, planApp: conApp(env), asignaturasBase: ASIGNATURAS_BASE, correoListo: !!(env.CORREO_URL && env.CORREO_CLAVE),
-      iconos: !!(await leerEstado(db, "iconos")),
+      iconos: !!(await leerEstado(db, "iconos")), driveListo: !!(await confDrive(db, env)), driveError: !!(await leerEstado(db, "drive_error")),
       cursos: cat.map((c) => ({ curso: c.curso, estudiantes: (est.find((e) => e.curso === c.curso) || {}).n || 0, asignaturas: c.asignaturas.map((a) => a.nombre), jefe: jefes.has(c.curso) ? jefes.get(c.curso).correo : "" })),
       profesores: profes,
       respaldo: await leerEstado(db, "respaldo_diario") };
@@ -1345,12 +1923,14 @@ async function adminColegio(db, env, req, url) {
     const out = { producto: PRODUCTO, version: VERSION, fecha: new Date().toISOString(), colegio: await cargarColegio(db, env, true), ajustes: await cargarAjustes(db, true), faltas: await leerFaltas(db),
       profesores: (await db.prepare("SELECT correo, nombre, cursos, asignaturas, admin, directivo FROM profesores").all()).results };
     for (const t of tablas) out[t] = (await db.prepare(`SELECT * FROM ${t}`).all()).results;
+    out.materiales = (await db.prepare(`SELECT ${COLUMNAS_MAT} FROM materiales`).all()).results; // los archivos están en el Google Drive del colegio
     await registrar(db, yo, "respaldo", "descargado");
     return out;
   }
   if (ruta === "/colegio/registro") {
     return { registro: (await db.prepare("SELECT correo, accion, detalle, t FROM registro_admin ORDER BY t DESC LIMIT 200").all()).results };
   }
+  if (ruta === "/colegio/materiales/drive" || ruta.startsWith("/colegio/materiales/drive/")) return driveColegio(db, env, ruta, d, yo);
   // App de las familias: cuántas familias entraron y tienen notificaciones, por curso
   if (ruta === "/colegio/app") return estadoAppColegio(db);
   // Códigos de acceso de un curso: los que faltan se crean solos (para imprimir las hojas)
@@ -1523,7 +2103,7 @@ async function avisosDeCurso(db, curso) {
 }
 async function datosFamilia(db, f) {
   const col = await cargarColegio(db), mo = col.modulos, anio = await anioLista(db), aj = await cargarAjustes(db), e = f.est;
-  const ver = { notas: !!(mo.notas && mo.appNotas), agenda: !!mo.agenda, anotaciones: !!(mo.anotaciones && mo.appAnotaciones) };
+  const ver = { notas: !!(mo.notas && mo.appNotas), agenda: !!mo.agenda, anotaciones: !!(mo.anotaciones && mo.appAnotaciones), materiales: !!mo.appMateriales };
   const j = (await jefesDe(db, anio)).get(e.curso);
   const out = { ...resumenEstudiante(e, f.rol), anio, hoy: hoyChile(), ver, jefe: j ? nombreBonito(j.nombre) : "" };
   if (ver.notas) {
@@ -1552,6 +2132,7 @@ async function datosFamilia(db, f) {
     out.anotaciones = (await db.prepare("SELECT gravedad, codigo, falta, asignatura, t FROM anotaciones WHERE rut = ? AND anio = ? ORDER BY t DESC LIMIT 100").bind(e.rut, anioEscolar()).all()).results
       .map((a) => { const fx = a.falta ? JSON.parse(a.falta) : {}; return { g: a.gravedad, c: a.codigo, corto: fx.corto || "", texto: fx.texto || "", asig: a.asignatura || "", t: a.t }; });
   }
+  if (ver.materiales) out.materiales = await materialesFamilia(db, e.curso);
   out.avisos = await avisosDeCurso(db, e.curso);
   return out;
 }
@@ -1588,7 +2169,7 @@ async function probarPush(db, d) {
   await encolarMensajes(db, [[ep, "Prueba recibida ✓", "Las notificaciones del colegio funcionan en este celular."]], "/app/");
   return { ok: true, enviadas: await vaciarCola(db, 1, ep) };
 }
-async function rutaFamilia(db, req, url) {
+async function rutaFamilia(db, env, req, url) {
   const d = await req.json().catch(() => ({}));
   const ip = req.headers.get("CF-Connecting-IP") || "?", ruta = url.pathname;
   if (ruta === "/familia/entrar") return entrarFamilia(db, ip, d);
@@ -1605,6 +2186,7 @@ async function rutaFamilia(db, req, url) {
     if (f.datos.e - Date.now() < DURACION_FAMILIA - 30 * 864e5) r.nuevaSesion = await sesionFamilia(db, f.rut, f.rol, f.datos.v);
     return r;
   }
+  if (ruta === "/familia/material") return mo.appMateriales ? abrirMaterialFamilia(db, env, f.est, d) : { error: "Los materiales de estudio no están activos en la app.", estado: 403 };
   return { error: "No encontrado", estado: 404 };
 }
 
@@ -1937,6 +2519,7 @@ async function tareas(db, cuando) {
   cuando = cuando || Date.now();
   await tareasApp(db, cuando).catch((e) => console.log("app", e && e.message));
   await respaldoDiario(db, cuando).catch(() => 0);
+  await atenderPendientes(db, ENV, 6).catch((e) => console.log("drive", e && e.message));
   const t = new Date(cuando), dia = t.toISOString().slice(0, 10), lim = await leerEstado(db, "limpieza").catch(() => null);
   if (t.getUTCHours() >= 9 && (!lim || lim.dia !== dia)) {
     await guardarEstado(db, "limpieza", { dia });
@@ -1945,7 +2528,7 @@ async function tareas(db, cuando) {
       db.prepare("DELETE FROM cola_push WHERE t < ?").bind(Date.now() - 3 * 864e5),
       db.prepare("DELETE FROM avisos_eval WHERE t < ?").bind(Date.now() - 3 * 864e5),
       db.prepare("DELETE FROM avisos WHERE t < ?").bind(Date.now() - 730 * 864e5),
-      db.prepare("DELETE FROM intentos WHERE (ip LIKE 'app|%' OR ip LIKE 'apprut|%' OR ip LIKE 'prueba|%') AND ip NOT LIKE ? AND hasta < ?").bind("%|" + hoyChile(), Date.now()),
+      db.prepare("DELETE FROM intentos WHERE (ip LIKE 'app|%' OR ip LIKE 'apprut|%' OR ip LIKE 'prueba|%' OR ip LIKE 'mat|%' OR ip LIKE 'matcambio|%') AND ip NOT LIKE ? AND hasta < ?").bind("%|" + hoyChile(), Date.now()),
       db.prepare("DELETE FROM historial_docente WHERE t < ?").bind(Date.now() - 120 * 864e5),
       db.prepare("DELETE FROM pines WHERE t < ?").bind(Date.now() - 400 * 864e5),
       db.prepare("DELETE FROM envios_codigo WHERE t < ?").bind(Date.now() - 864e5),
@@ -1967,7 +2550,8 @@ export default {
     const origen = o && env.ORIGEN_PRUEBAS && o === env.ORIGEN_PRUEBAS ? o : "";
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: origen ? { "Access-Control-Allow-Origin": origen, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", Vary: "Origin" } : {} });
     const icono = /^\/icono\/(180|192|512)\.png$/.exec(url.pathname);
-    const api = ["/config", "/logo", "/estado", "/app/manifest.webmanifest"].includes(url.pathname) || !!icono || /^\/(curso|colegio|panel|familia|direccion|push)\//.test(url.pathname);
+    const archivo = url.pathname.startsWith("/archivo/");
+    const api = ["/config", "/logo", "/estado", "/app/manifest.webmanifest"].includes(url.pathname) || !!icono || archivo || /^\/(curso|colegio|panel|familia|direccion|push)\//.test(url.pathname);
     if (!api) {
       if (env.ASSETS) return env.ASSETS.fetch(req);
       return new Response("No encontrado", { status: 404 });
@@ -1977,8 +2561,11 @@ export default {
     try {
       await preparar(db, env);
       await cargarAjustes(db);
-      if (url.pathname === "/estado") return respuesta({ ok: true, version: VERSION, suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()),
-        app: !!(await cargarColegio(db, env)).modulos.app, plan: conApp(env) ? "completo" : "intranet" }, origen);
+      if (url.pathname === "/estado") {
+        const mo = (await cargarColegio(db, env)).modulos;
+        return respuesta({ ok: true, version: VERSION, suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()),
+          app: !!mo.app, plan: conApp(env) ? "completo" : "intranet", materiales: !!mo.materiales, drive: (await confDrive(db, env)) ? ((await leerEstado(db, "drive_error")) ? "error" : true) : false }, origen);
+      }
       if (url.pathname === "/app/manifest.webmanifest") return new Response(JSON.stringify(await manifiestoApp(db, env)), { headers: { ...CABECERAS, "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-cache" } });
       if (icono) return iconoApp(db, env, req, icono[1]);
       if (url.pathname === "/push/clave") return respuesta({ clave: (await llavesPush(db)).publica }, origen);
@@ -1988,17 +2575,20 @@ export default {
         if (!m) return new Response("Sin logo", { status: 404, headers: CABECERAS });
         return new Response(Uint8Array.from(atob(m[2]), (x) => x.charCodeAt(0)), { headers: { ...CABECERAS, "Content-Type": m[1], "Cache-Control": "public, max-age=86400" } });
       }
+      if (archivo) return await abrirArchivo(db, env, req, url);
       if (req.method !== "POST") return respuesta({ error: "Usa POST." }, origen, 405);
       // Servicio suspendido (variable SUSPENDIDO = "1"): solo se puede entrar y descargar el respaldo del colegio
       if (env.SUSPENDIDO === "1" && !RUTAS_SUSPENDIDO.includes(url.pathname))
         return respuesta({ error: url.pathname.startsWith("/familia/") || url.pathname.startsWith("/push/") ? "La app del colegio no está disponible por ahora." : "La intranet de tu colegio está suspendida. La administración del colegio puede descargar el respaldo de sus datos en «Administración del colegio» › «Respaldo».", suspendida: true }, origen, 503);
       let r;
       HAY_ENVIOS = false;
-      if (url.pathname.startsWith("/curso/")) r = await rutaCurso(db, env, req, url);
-      else if (url.pathname.startsWith("/familia/")) r = await rutaFamilia(db, req, url);
+      if (url.pathname === "/curso/materiales/subir") r = await subirMaterial(db, env, req);
+      else if (url.pathname.startsWith("/curso/")) r = await rutaCurso(db, env, req, url);
+      else if (url.pathname.startsWith("/familia/")) r = await rutaFamilia(db, env, req, url);
       else if (url.pathname.startsWith("/direccion/")) r = await rutaDireccion(db, req, url);
       else if (url.pathname === "/push/mensajes") r = await mensajesPush(db, await req.json().catch(() => ({})));
       else if (url.pathname.startsWith("/colegio/")) r = await adminColegio(db, env, req, url);
+      else if (url.pathname === "/panel/materiales" || url.pathname.startsWith("/panel/materiales/")) r = await panelMateriales(db, env, req, url);
       else if (url.pathname === "/panel/evaluaciones" || url.pathname.startsWith("/panel/evaluaciones/")) {
         // «Notas de todos los cursos»: la sesión de una cuenta con «Administración»
         const m = /^Sesion\s+(.+)$/.exec(req.headers.get("Authorization") || "");

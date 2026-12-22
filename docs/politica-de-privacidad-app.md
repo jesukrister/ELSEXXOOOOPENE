@@ -10,7 +10,9 @@
 - las notas que anotan sus profesores (los promedios son una estimación; las notas oficiales son las que entrega el colegio);
 - la agenda de pruebas y entregas de su curso;
 - los avisos del colegio;
-- si el colegio lo activó, las faltas graves y gravísimas según el reglamento.
+- si el colegio lo activó, los materiales de estudio de su curso y las faltas graves y gravísimas según el reglamento.
+
+**Materiales de estudio.** Se cuenta cuántas veces se abre cada material, pero no quién lo abrió. Al tocar «Abrir enlace» sales de la App a otra página (YouTube, por ejemplo), que tiene sus propias reglas de privacidad.
 
 **Notificaciones.** Si las activas, te llega un aviso cuando hay notas nuevas, fechas de pruebas o avisos del colegio. **El aviso nunca dice la nota.** Para hacerlo llegar, el colegio guarda la dirección de notificaciones que entrega tu navegador (no es tu número de teléfono). Puedes desactivarlas cuando quieras en «Ajustes» de la App.
 

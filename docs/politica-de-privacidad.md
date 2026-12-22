@@ -18,6 +18,8 @@
 
 **Avisos en la App del colegio.** Si el colegio tiene la App para familias, los avisos que publiques ahí llevan tu nombre o tu cargo, y las familias ven las notas que anotas en la intranet. A las familias les llega una notificación cuando hay notas nuevas, pero sin la nota.
 
+**Banco de materiales.** Si el colegio lo activó, los materiales que subes llevan tu nombre y los ven los demás profesores. Los que no marcas «Solo para profesores» los ven también los estudiantes y apoderados de los cursos que elijas, si el colegio los abrió en la App. El equipo directivo ve cuántos materiales ha subido cada profesor. Los archivos se guardan en el Google Drive del colegio. **No subas listas, notas ni informes de estudiantes.**
+
 **Correos.**
 - Recibes correos solo para entrar (códigos de 6 números) y con la invitación inicial.
 - Si el colegio lo configuró, quienes reciben las faltas graves reciben también esos avisos.

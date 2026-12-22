@@ -1,26 +1,38 @@
 // Arnés de pruebas: el servidor real (servidor/worker.js) con una base SQLite en memoria en vez de D1.
 // Solo datos inventados. Necesita Node 22.5 o más nuevo (node:sqlite).
+import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import w from "../servidor/worker.js";
 export { w };
 
-export const sq = new DatabaseSync(":memory:");
-const stmt = (sql, args = []) => ({
-  bind: (...a) => stmt(sql, a),
-  run: async () => (/RETURNING/i.test(sql) ? { results: sq.prepare(sql).all(...args), meta: {} } : { meta: { changes: sq.prepare(sql).run(...args).changes } }),
-  first: async () => sq.prepare(sql).get(...args) || null,
-  all: async () => ({ results: sq.prepare(sql).all(...args) }),
-});
-export const DB = {
-  prepare: (s) => stmt(s),
-  batch: (l) => { sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); },
-};
+// Una base por colegio (las pruebas de separación entre colegios usan dos)
+export function crearBase() {
+  const sq = new DatabaseSync(":memory:");
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    run: async () => (/RETURNING/i.test(sql) ? { results: sq.prepare(sql).all(...args), meta: {} } : { meta: { changes: sq.prepare(sql).run(...args).changes } }),
+    first: async () => sq.prepare(sql).get(...args) || null,
+    all: async () => ({ results: sq.prepare(sql).all(...args) }),
+  });
+  const DB = {
+    prepare: (s) => stmt(s),
+    batch: (l) => { sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); },
+  };
+  return { sq, DB };
+}
+export const { sq, DB } = crearBase();
 
 // Los correos no salen: quedan en «correos» (el último código, en «codigo»)
 export const correos = [];
 export const estado = { codigo: null, correoFalla: false };
 // Notificaciones que «salieron» (a qué celular)
 export const empujes = [];
+// Google de mentira de cada colegio (pruebas/drive-falso.mjs): el que entregó ese permiso o esa subida es el que responde
+export const drives = [];
+const driveDe = (u, o) => {
+  const permiso = (new Headers(o.headers || {}).get("Authorization") || "").replace("Bearer ", ""), subida = new URL(u).searchParams.get("upload_id");
+  return drives.find((g) => u === g.url || g.permisos.has(permiso) || g.sesiones.has(subida)) || drives.find((g) => g.atiende(u));
+};
 const fetchReal = globalThis.fetch;
 globalThis.fetch = async (u, o = {}) => {
   u = String(u);
@@ -37,6 +49,7 @@ globalThis.fetch = async (u, o = {}) => {
     return new Response("", { status: u.includes("/vencido") ? 410 : 201 });
   }
   if (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(u)) return fetchReal(u, o);
+  if (drives.length && /^https:\/\/(script\.google|www\.googleapis)\.com\//.test(u)) return driveDe(u, o).fetch(u, o);
   throw new Error("Las pruebas no salen a internet: " + u);
 };
 
@@ -62,24 +75,51 @@ export const ORIGEN = "https://intranet.colegio-ejemplo.test";
 export const env = { DB, ASSETS, CORREO_URL: "https://correo.prueba/exec", CORREO_CLAVE: "clave-de-prueba", ADMIN_CORREO: "direccion@colegio-ejemplo.test", ADMIN_NOMBRE: "Dirección", COLEGIO_NOMBRE: "Colegio Ejemplo" };
 
 export const ip = () => "10.9." + Math.floor(Math.random() * 250) + "." + Math.floor(Math.random() * 250);
+// extra: otro origen, una sesión en la cabecera o (con «en») el servidor y las variables de otro colegio
 export async function api(ruta, body, extra = {}) {
-  const r = await w.fetch(new Request(ORIGEN + ruta, {
+  const en = extra.en || { w, env };
+  const r = await en.w.fetch(new Request(ORIGEN + ruta, {
     method: body ? "POST" : "GET",
     headers: { origin: extra.origen || ORIGEN, "Content-Type": "application/json", "cf-connecting-ip": ip(), ...(extra.auth ? { Authorization: extra.auth } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  }), env);
+  }), en.env);
   const t = await r.text();
   let j; try { j = JSON.parse(t); } catch (e) { j = t; }
   return [r.status, j];
 }
+// Un archivo sube solo en el cuerpo, con la sesión y el boleto en las cabeceras. Devuelve [estado, respuesta]
+export async function subir(sesion, boleto, bytes, extra = {}) {
+  const en = extra.en || { w, env };
+  const r = await en.w.fetch(new Request(ORIGEN + "/curso/materiales/subir", { method: "POST", headers: { origin: ORIGEN, Authorization: "Sesion " + sesion, "X-Boleto": boleto, "Content-Type": "application/octet-stream", ...(extra.largo === undefined ? {} : { "Content-Length": String(extra.largo) }) }, body: bytes }), en.env);
+  return [r.status, await r.json()];
+}
+// El colegio en un servidor de verdad (http://localhost), para probar con el navegador lo que no se puede imitar: subir archivos
+export async function servir(en = { w, env }) {
+  const s = http.createServer(async (req, res) => {
+    try {
+      const cuerpo = await new Promise((ok) => { const b = []; req.on("data", (d) => b.push(d)); req.on("end", () => ok(Buffer.concat(b))); });
+      const r = await en.w.fetch(new Request(origen + req.url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : cuerpo }), en.env);
+      res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
+    } catch (e) { res.writeHead(500); res.end(String((e && e.stack) || e)); }
+  });
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const origen = "http://localhost:" + s.address().port;
+  return { origen, cerrar: () => { s.closeAllConnections(); s.close(); } };
+}
+// Abre el enlace de un archivo, como lo haría el navegador. Devuelve la respuesta y sus bytes
+export async function bajar(url, extra = {}) {
+  const en = extra.en || { w, env };
+  const r = await en.w.fetch(new Request(ORIGEN + url, { method: extra.metodo || "GET", headers: extra.headers || {} }), en.env);
+  return { estado: r.status, h: r.headers, bytes: Buffer.from(await r.arrayBuffer()) };
+}
 
 // Entrar como profesor: código por correo y contraseña nueva
-export async function entrar(correo, clave = "Prueba.2026x") {
-  const [s1, j1] = await api("/curso/codigo", { quien: "profe", id: correo });
+export async function entrar(correo, clave = "Prueba.2026x", extra = {}) {
+  const [s1, j1] = await api("/curso/codigo", { quien: "profe", id: correo }, extra);
   if (s1 !== 200) throw new Error("codigo " + s1 + " " + JSON.stringify(j1));
-  const [s2, j2] = await api("/curso/verificar", { quien: "profe", id: correo, codigo: estado.codigo });
+  const [s2, j2] = await api("/curso/verificar", { quien: "profe", id: correo, codigo: estado.codigo }, extra);
   if (s2 !== 200) throw new Error("verificar " + s2 + " " + JSON.stringify(j2));
-  const [, j3] = await api("/curso/clave", { sesion: j2.sesion, clave });
+  const [, j3] = await api("/curso/clave", { sesion: j2.sesion, clave }, extra);
   return j3.sesion || j2.sesion;
 }
 

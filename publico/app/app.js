@@ -1,7 +1,8 @@
 /* App del colegio (/app/)
    - Familias y estudiantes: entran con el RUT del estudiante y el código de la hoja que entrega el colegio. Ven las notas
      (con promedios por semestre y del año), la agenda del curso, los avisos del colegio y, si el colegio lo activa, las
-     anotaciones. Pueden tener varios estudiantes (hermanos) en la misma app y activar avisos al celular.
+     anotaciones y los materiales de estudio que suben los profesores. Pueden tener varios estudiantes (hermanos) en la
+     misma app y activar avisos al celular.
    - Equipo del colegio (directivos y profesores jefe): entran con su cuenta de la intranet. Los directivos ven el
      resumen de cada curso; los directivos y los profesores jefe publican avisos a las familias.
    Lo que se guarda en el equipo: las sesiones de cada estudiante (no el RUT ni el código) y lo último que se vio, para
@@ -22,6 +23,7 @@
   let activo = Math.max(0, Math.min(+leer(K_ACT) || 0, estudiantes.length - 1));
   let D = null;                 // lo del estudiante elegido
   const st = { vista: "", sem: "", entrar: "familia", msg: null, error: "", cargando: false, hoja: false, salir: false, push: null, instalar: null, ocupado: false,
+    mat: { abiertas: {}, desde: {} },
     eq: { sesion: "", inicio: null, vista: "", resumen: null, sem: "", curso: null, cursoSel: "", avisos: null, form: null, error: "" } };
 
   /* ---------- Utilidades ---------- */
@@ -43,7 +45,7 @@
   const fechaLarga = (s) => { const f = fechaUTC(s); return `${DIAS[f.getUTCDay()]} ${f.getUTCDate()} de ${MESES[f.getUTCMonth()]}`; };
   const fechaCorta = (s) => { const f = fechaUTC(s); return `${f.getUTCDate()} ${MESES_C[f.getUTCMonth()]}`; };
   const cuando = (t) => { const d = new Date(t), hoy = new Date(); const mismo = d.toDateString() === hoy.toDateString();
-    return mismo ? `hoy, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : `${d.getDate()} de ${MESES[d.getMonth()]}`; };
+    return mismo ? `hoy, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : `${d.getDate()} de ${MESES[d.getMonth()]}${d.getFullYear() !== hoy.getFullYear() ? ` de ${d.getFullYear()}` : ""}`; };
   const coma = (n) => (typeof n === "number" ? n.toFixed(1).replace(".", ",") : "–");
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   const iniciales = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
@@ -54,6 +56,7 @@
     notas: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M12 16V8"/><path d="M16 16v-3"/>',
     agenda: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/>',
     avisos: '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    materiales: '<path d="M12 6.5C10 5 7.5 4.5 4 4.5v13.5c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4.5c-3.5 0-6 .5-8 2z"/><path d="M12 6.5V20"/>',
     anotaciones: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/>',
     resumen: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
     mas: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
@@ -161,7 +164,7 @@
       activo = i >= 0 ? i : estudiantes.length - 1;
       guardarEstudiantes();
       st.ocupado = false; st.entrar = "familia"; st.vista = "inicio"; D = null;
-      st.msg = { texto: `Listo: entraste como ${j.rol === "est" ? "estudiante" : "apoderado/a"} de ${j.estudiante.corto || j.estudiante.nombre}.`, tipo: "ok" };
+      st.msg = { texto: j.rol === "est" ? `Listo, ${j.estudiante.corto || j.estudiante.nombre}: ya estás en la app.` : `Listo: entraste como apoderado/a de ${j.estudiante.corto || j.estudiante.nombre}.`, tipo: "ok" };
       await abrirFamilia();
       sincronizarPush(true);
     } catch (e) { st.ocupado = false; st.msg = { texto: e.message, tipo: "error" }; pintarEntrar(); const x = document.querySelector("#apFormFamilia [name=rut]"); if (x) x.value = rut; }
@@ -180,7 +183,7 @@
   /* ---------- Familia ---------- */
   function vistasFamilia() {
     const v = (D && D.ver) || {};
-    return [["inicio", "Inicio"], ...(v.notas ? [["notas", "Notas"]] : []), ...(v.agenda ? [["agenda", "Agenda"]] : []), ["avisos", "Avisos"], ...(v.anotaciones ? [["anotaciones", "Anotaciones"]] : [])];
+    return [["inicio", "Inicio"], ...(v.notas ? [["notas", "Notas"]] : []), ...(v.agenda ? [["agenda", "Agenda"]] : []), ["avisos", "Avisos"], ...(v.materiales ? [["materiales", "Materiales"]] : []), ...(v.anotaciones ? [["anotaciones", "Anotaciones"]] : [])];
   }
   const visto = () => leerJSON(K_VISTO, {})[claveEst(estudiantes[activo])] || {};
   function marcarVisto(k, t) {
@@ -191,7 +194,7 @@
   const todasLasNotas = () => (D && D.notas ? D.notas.asignaturas.flatMap((a) => a.evaluaciones.map((x) => ({ ...x, asig: a.nombre }))) : []);
   function nuevas() {
     const v = visto(), notas = todasLasNotas(), avisos = (D && D.avisos) || [];
-    return { notas: v.n ? notas.filter((x) => x.t > v.n).length : 0, avisos: v.a ? avisos.filter((x) => x.t > v.a).length : 0, v };
+    return { notas: v.n ? notas.filter((x) => x.t > v.n).length : 0, avisos: v.a ? avisos.filter((x) => x.t > v.a).length : 0, materiales: matNuevos().length, v };
   }
   async function abrirFamilia() {
     guardar(K_MODO, "familia");
@@ -222,6 +225,7 @@
       const v = visto();
       if (!v.n) marcarVisto("n", Math.max(0, ...todasLasNotas().map((x) => x.t)) || 1);
       if (!v.a) marcarVisto("a", Math.max(0, ...(j.avisos || []).map((x) => x.t)) || 1);
+      if (!v.m && j.materiales) marcarVisto("m", Date.now() - 7 * 864e5); // en los materiales, nuevo es lo de la última semana
     } catch (err) {
       if (err.salir) {
         st.msg = { texto: `El acceso de ${e.corto || e.nombre} ya no sirve: el colegio cambió el código. Entra de nuevo con el código nuevo.`, tipo: "error" };
@@ -251,10 +255,11 @@
       + '<button type="button" class="ap-hijo ap-hijo--mas" data-a="agregar">+ Agregar</button>';
   }
   function pintarTabs(lista, actual) {
-    const t = $("apTabs"), nv = D ? nuevas() : { notas: 0, avisos: 0 };
+    const t = $("apTabs"), nv = D ? nuevas() : {};
     t.hidden = false; document.body.classList.add("con-tabs");
-    t.innerHTML = lista.map(([k, n]) => { const punto = k === "notas" && nv.notas ? nv.notas : k === "avisos" && nv.avisos ? nv.avisos : 0;
-      return `<button type="button" class="ap-tab" data-a="ir" data-v="${k}"${k === actual ? ' aria-current="page"' : ""}>${svg(k)}<span>${n}</span>${punto ? `<span class="ap-tab__punto" aria-label="${punto} nuevas">${punto}</span>` : ""}</button>`; }).join("");
+    t.classList.toggle("ap-tabs--muchas", lista.length > 5);
+    t.innerHTML = lista.map(([k, n]) => { const punto = (k !== "inicio" && nv[k]) || 0;
+      return `<button type="button" class="ap-tab" data-a="ir" data-v="${k}"${k === actual ? ' aria-current="page"' : ""}>${svg(k)}<span>${n}</span>${punto ? `<span class="ap-tab__punto" aria-label="${punto} sin ver">${punto > 99 ? "99+" : punto}</span>` : ""}</button>`; }).join("");
   }
   function pintarFamilia() {
     const e = estudiantes[activo];
@@ -269,7 +274,7 @@
     c.className = "ap-contenido";
     if (!D) { c.innerHTML = msgHtml() + (st.error ? `<div class="ap-tarjeta ap-tarjeta--error"><strong>No se pudo abrir.</strong><p>${esc(st.error)}</p><button class="ap-btn ap-btn--suave ap-btn--chico" type="button" data-a="recargar">Reintentar</button></div>` : '<p class="ap-cargando">Cargando…</p>'); return; }
     const aviso = st.error ? `<div class="ap-tarjeta ap-tarjeta--aviso"><strong>Estás viendo lo último que se cargó.</strong><p>${esc(st.error)}</p></div>` : "";
-    const vista = { inicio: vInicio, notas: vNotas, agenda: vAgenda, avisos: vAvisos, anotaciones: vAnotaciones }[st.vista] || vInicio;
+    const vista = { inicio: vInicio, notas: vNotas, agenda: vAgenda, avisos: vAvisos, materiales: vMateriales, anotaciones: vAnotaciones }[st.vista] || vInicio;
     c.innerHTML = msgHtml() + aviso + vista();
     if (st.vista === "notas" && D.notas) marcarVisto("n", Math.max(0, ...todasLasNotas().map((x) => x.t)));
     if (st.vista === "avisos") marcarVisto("a", Math.max(0, ...(D.avisos || []).map((x) => x.t)));
@@ -310,7 +315,7 @@
     const e = estudiantes[activo], v = visto(), hoy = D.hoy;
     const notas = todasLasNotas().sort((a, b) => b.t - a.t).slice(0, 5);
     const prox = (D.agenda || []).filter((f) => (f.fin || f.fecha) >= hoy).slice(0, 3);
-    const avisos = (D.avisos || []).slice(0, 2);
+    const avisos = (D.avisos || []).slice(0, 2), mats = matNuevos();
     return `<section class="ap-tarjeta"><div class="ap-hola"><span class="ap-avatar" aria-hidden="true">${esc(iniciales(e.corto || e.nombre))}</span>
         <div><h1 class="ap-h2">${esc(nombreLeible(D.estudiante.nombre))}</h1><p class="ap-sub">${esc(D.estudiante.curso)}${D.jefe ? ` · Profesor/a jefe: ${esc(D.jefe)}` : ""}</p>
         <p class="ap-ayuda">${D.rol === "est" ? "Entraste como estudiante" : "Entraste como apoderado/a"}</p></div></div></section>
@@ -322,7 +327,9 @@
         ${notas.length ? `<ul class="ap-lista">${notas.map((x) => `<li><div class="ap-lista__txt"><strong>${esc(x.asig)}${v.n && x.t > v.n ? '<span class="ap-nuevo">Nueva</span>' : ""}</strong><small>${esc(x.titulo)}${x.fecha ? " · " + esc(fechaCorta(x.fecha)) : ""}</small></div>${notaChip(parseFloat(x.nota))}</li>`).join("")}</ul>`
           : '<p class="ap-ayuda">Todavía no hay notas este año.</p>'}</section>` : ""}
       ${D.ver.agenda ? `<section class="ap-tarjeta"><div class="ap-cab"><h2 class="ap-h2">Próximas fechas</h2>${prox.length ? '<button class="ap-link" type="button" data-a="ir" data-v="agenda">Ver agenda</button>' : ""}</div>
-        ${prox.length ? `<ul class="ap-lista">${prox.map(itemFecha).join("")}</ul>` : '<p class="ap-ayuda">No hay pruebas ni actividades anotadas por ahora.</p>'}</section>` : ""}`;
+        ${prox.length ? `<ul class="ap-lista">${prox.map(itemFecha).join("")}</ul>` : '<p class="ap-ayuda">No hay pruebas ni actividades anotadas por ahora.</p>'}</section>` : ""}
+      ${mats.length ? `<section class="ap-tarjeta"><div class="ap-cab"><h2 class="ap-h2">Materiales nuevos</h2><button class="ap-link" type="button" data-a="ir" data-v="materiales">Ver todos</button></div>
+        <ul class="ap-lista">${mats.slice(0, 3).map((m) => `<li><div class="ap-lista__txt"><strong>${esc(m.titulo)}</strong><small>${esc(m.asig)} · ${esc(TIPOS_M[m.tipo] || "Material")}</small></div></li>`).join("")}</ul></section>` : ""}`;
   }
   function vNotas() {
     const N = D.notas;
@@ -386,6 +393,53 @@
         ${a.texto ? `<p class="ap-aviso__texto">${esc(a.texto)}</p>` : ""}<p class="ap-aviso__pie">${esc(a.de ? a.de + " · " : "")}${esc(cuando(a.t))}${a.hasta ? " · vigente hasta el " + esc(fechaLarga(a.hasta)) : ""}</p></article>`).join("")
         : '<p class="ap-vacio">No hay avisos por ahora.</p>'}`;
   }
+  // Materiales de estudio: los del curso, por asignatura (cada una se abre y se cierra). Uno es «nuevo» hasta que se abre su
+  // asignatura; mientras se está en la sección la marca sigue a la vista (st.mat.desde), para alcanzar a verla.
+  const umbralMat = (asig) => { const v = visto(); return Math.max(v.m || 0, v["m|" + asig] || 0); };
+  const asigsMat = () => (D && D.materiales && D.materiales.asignaturas) || [];
+  function matNuevos() { return asigsMat().flatMap((a) => { const u = umbralMat(a.nombre); return u ? a.materiales.filter((m) => m.t > u).map((m) => ({ ...m, asig: a.nombre })) : []; }).sort((x, y) => y.t - x.t); }
+  // Al abrir una asignatura, lo suyo queda visto
+  function verAsigMat(nombre) {
+    const a = asigsMat().find((x) => x.nombre === nombre);
+    if (!a) return;
+    if (st.mat.desde[nombre] == null) st.mat.desde[nombre] = umbralMat(nombre);
+    marcarVisto("m|" + nombre, Math.max(...a.materiales.map((m) => m.t)));
+  }
+  const pesoMat = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace(".", ",").replace(",0", "")} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  const TIPOS_M = { guia: "Guía", lectura: "Lectura", presentacion: "Presentación", video: "Video", ejercicios: "Ejercicios", resumen: "Resumen", otro: "Material" };
+  function vMateriales() {
+    const l = asigsMat(), una = l.length === 1;
+    const item = (m, desde) => `<article class="ap-mat"><p class="ap-mat__cab">${desde && m.t > desde ? '<span class="ap-nuevo">Nuevo</span>' : ""}<span>${esc(TIPOS_M[m.tipo] || "Material")} · ${esc(cuando(m.t))}</span></p>
+        <h3>${esc(m.titulo)}</h3>${m.descripcion ? `<p class="ap-mat__desc">${esc(m.descripcion)}</p>` : ""}${m.autor ? `<p class="ap-ayuda">${esc(m.autor)}</p>` : ""}
+        ${m.enlace ? `<a class="ap-btn ap-btn--chico" href="${esc(m.enlace)}" target="_blank" rel="noopener noreferrer" data-a="mat-enlace" data-id="${esc(m.id)}">Abrir enlace</a>`
+          : `<button type="button" class="ap-btn ap-btn--chico" data-a="mat-bajar" data-id="${esc(m.id)}">Descargar <small>(${esc(String(m.ext || "").toUpperCase())}${m.bytes ? ", " + pesoMat(m.bytes) : ""})</small></button>`}</article>`;
+    return `<div><h1 class="ap-h1">Materiales de estudio</h1><p class="ap-sub">Guías, lecturas y presentaciones que los profesores subieron para ${esc(D.estudiante.curso)}.</p></div>
+      ${l.length ? l.map((a) => {
+        const abierta = a.nombre in st.mat.abiertas ? st.mat.abiertas[a.nombre] : una;
+        if (abierta) verAsigMat(a.nombre);
+        const desde = st.mat.desde[a.nombre] == null ? umbralMat(a.nombre) : st.mat.desde[a.nombre], hay = !!desde && a.materiales.some((m) => m.t > desde);
+        return `<details class="ap-asig" data-asig-mat="${esc(a.nombre)}"${abierta ? " open" : ""}><summary><span class="ap-asig__nombre"><strong>${esc(a.nombre)}</strong><small>${plural(a.materiales.length, "material", "materiales")}${hay ? ' · <b class="ap-mat__hay">hay nuevos</b>' : ""}</small></span></summary>
+          <div class="ap-asig__cuerpo">${a.materiales.map((m) => item(m, desde)).join("")}</div></details>`; }).join("")
+        : `<p class="ap-vacio">Todavía no hay materiales para ${esc(D.estudiante.curso)}. Cuando un profesor suba una guía o una lectura, aparecerá aquí.</p>`}
+      ${D.materiales && D.materiales.hayMas ? '<p class="ap-ayuda">Aquí están los más recientes. Si buscas uno más antiguo, pídelo a tu profesor o profesora.</p>' : ""}`;
+  }
+  // Descargar: el servidor revisa que el material siga siendo para este estudiante y entrega un enlace que dura unos minutos
+  async function bajarMat(b) {
+    if (st.ocupado) return;
+    const e = estudiantes[activo], antes = b.innerHTML;
+    st.ocupado = true; st.msg = null; b.disabled = true; b.textContent = "Abriendo…";
+    try {
+      const j = await api("/familia/material", { sesion: e.sesion, id: b.dataset.id });
+      location.href = j.url;
+      setTimeout(() => { st.ocupado = false; b.disabled = false; b.innerHTML = antes; }, 1500);
+    } catch (err) {
+      st.ocupado = false; st.msg = { texto: err.message, tipo: "error" };
+      // Cambió algo (lo borraron, o el código del estudiante): se vuelve a pedir todo
+      if (!err.red) await cargarEstudiante();
+      if (estudiantes.length && !document.querySelector(".ap-entrar")) { pintarFamilia(); window.scrollTo(0, 0); }
+    }
+  }
+
   function vAnotaciones() {
     const l = D.anotaciones || [];
     const n = { leve: 0, grave: 0, gravisima: 0 }; l.forEach((a) => { n[a.g] = (n[a.g] || 0) + 1; });
@@ -548,7 +602,9 @@
   }
 
   /* ---------- Toques ---------- */
+  const otraVista = () => { st.mat = { abiertas: {}, desde: {} }; };
   function ir(v) {
+    otraVista();
     if (history.replaceState) history.replaceState(null, "", "#" + v); else location.hash = v;
     st.msg = null;
     if (leer(K_MODO) === "equipo" && st.eq.inicio) { st.eq.vista = v; st.eq.cursoSel = ""; pintarEquipo(); cargarVistaEquipo(); }
@@ -561,7 +617,10 @@
     const a = b.dataset.a;
     if (a === "ir") return ir(b.dataset.v);
     if (a === "sem") { st.sem = b.dataset.v; pintarFamilia(); return; }
-    if (a === "hijo") { activo = +b.dataset.i; guardarEstudiantes(); st.msg = null; st.error = ""; await abrirFamilia(); return; }
+    if (a === "mat-bajar") return bajarMat(b);
+    // El enlace se abre solo; aparte se cuenta
+    if (a === "mat-enlace") { fetch("/familia/material", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sesion: estudiantes[activo].sesion, id: b.dataset.id }), keepalive: true }).catch(() => null); return; }
+    if (a === "hijo") { otraVista(); activo = +b.dataset.i; guardarEstudiantes(); st.msg = null; st.error = ""; await abrirFamilia(); return; }
     if (a === "agregar") { st.hoja = false; pintarHoja(); st.entrar = "familia"; st.msg = null; pintarEntrar(); return; }
     if (a === "volver-familia" || a === "entrar-familia") { st.msg = null; st.hoja = false; pintarHoja(); if (estudiantes.length) { guardar(K_MODO, "familia"); await abrirFamilia(); } else { st.entrar = "familia"; pintarEntrar(); } return; }
     if (a === "entrar-equipo") { st.hoja = false; pintarHoja(); st.entrar = "equipo"; st.msg = null; pintarEntrar(); return; }
@@ -623,8 +682,15 @@
   window.addEventListener("hashchange", () => {
     const v = location.hash.slice(1);
     if (leer(K_MODO) === "equipo") { if (st.eq.inicio && vistasEquipo().some(([k]) => k === v) && v !== st.eq.vista) { st.eq.vista = v; st.msg = null; pintarEquipo(); cargarVistaEquipo(); } }
-    else if (D && vistasFamilia().some(([k]) => k === v) && v !== st.vista) { st.vista = v; st.msg = null; pintarFamilia(); }
+    else if (D && vistasFamilia().some(([k]) => k === v) && v !== st.vista) { otraVista(); st.vista = v; st.msg = null; pintarFamilia(); }
   });
+  // Abrir o cerrar una asignatura (toggle no burbujea: por eso con «true»)
+  document.addEventListener("toggle", (ev) => {
+    const n = ev.target.dataset && ev.target.dataset.asigMat;
+    if (n == null || !D || !ev.target.isConnected) return;
+    st.mat.abiertas[n] = ev.target.open;
+    if (ev.target.open) { verAsigMat(n); pintarTabs(vistasFamilia(), st.vista); }
+  }, true);
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); st.instalar = e; if (D && st.vista === "inicio") pintarFamilia(); });
   const red = () => { $("apSinRed").hidden = navigator.onLine !== false; };
   window.addEventListener("online", () => { red(); if (D && leer(K_MODO) !== "equipo") cargarEstudiante().then(pintarFamilia); });

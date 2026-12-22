@@ -1,5 +1,5 @@
 // Revisa cómo está cada colegio (lee /estado de cada uno): si responde, su versión, si tiene correo, si la app está
-// encendida y si está suspendido. No necesita claves de Cloudflare.
+// encendida, si conectó su Google Drive (para el banco de materiales) y si está suspendido. No necesita claves de Cloudflare.
 //   node scripts/estado-colegios.mjs
 // En GitHub Actions escribe la tabla en el resumen del trabajo y termina con error si un colegio activo no responde.
 import fs from "node:fs";
@@ -16,22 +16,26 @@ for (const c of colegios) {
     if (e.version !== version) problemas.push(`versión ${e.version}`);
     if (!e.correo) problemas.push("sin correo");
     if (!e.admin) problemas.push("sin cuenta de administración");
+    if (e.materiales && !e.drive) problemas.push("banco de materiales encendido, pero sin Google Drive");
+    if (e.drive === "error") problemas.push("el Google Drive del banco de materiales no responde");
     if ((c.estado === "suspendido") !== !!e.suspendido) problemas.push(c.estado === "suspendido" ? "la ficha dice suspendido pero está activo" : "está suspendido pero la ficha dice activo");
   }
   filas.push({ c, url, e, problemas });
 }
 const si = (v) => (v ? "sí" : "no");
+// El banco de materiales es opcional: sin Drive no es un problema, salvo que esté encendido (ahí falta un paso)
+const driveTxt = (e) => (e.drive === "error" ? "con problemas" : e.drive ? "conectado" : "sin conectar");
 console.log(`Versión del código: ${version}\n`);
 for (const { c, url, e, problemas } of filas)
-  console.log(`${problemas.length ? "✗" : "✓"} ${c.nombre} (${c.slug}) ${url || ""}\n    ${e.ok ? `versión ${e.version} · correo ${si(e.correo)} · app ${conApp(c) ? (e.app ? "encendida" : "apagada") : "no incluida"}${e.suspendido ? " · SUSPENDIDO" : ""}` : ""}${problemas.length ? (e.ok ? " · " : "") + "Revisar: " + problemas.join(", ") : ""}`);
+  console.log(`${problemas.length ? "✗" : "✓"} ${c.nombre} (${c.slug}) ${url || ""}\n    ${e.ok ? `versión ${e.version} · correo ${si(e.correo)} · app ${conApp(c) ? (e.app ? "encendida" : "apagada") : "no incluida"} · Drive ${driveTxt(e)}${e.suspendido ? " · SUSPENDIDO" : ""}` : ""}${problemas.length ? (e.ok ? " · " : "") + "Revisar: " + problemas.join(", ") : ""}`);
 const caidos = filas.filter((f) => f.c.estado !== "suspendido" && !f.e.ok);
 console.log(`\n${filas.length - filas.filter((f) => f.problemas.length).length} de ${filas.length} sin problemas.`);
 if (process.env.GITHUB_STEP_SUMMARY) {
   const celda = (t) => String(t == null ? "" : t).replace(/\|/g, "/");
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
     `## Estado de los colegios`, "", `Versión del código: \`${version}\``, "",
-    "| | Colegio | Dirección | Versión | Correo | App | Plan | Revisar |", "|---|---|---|---|---|---|---|---|",
-    ...filas.map(({ c, url, e, problemas }) => `| ${problemas.length ? "✗" : "✓"} | ${celda(c.nombre)}${c.estado === "suspendido" ? " (suspendido)" : ""} | ${celda(url)} | ${celda(e.version || "—")} | ${e.ok ? si(e.correo) : "—"} | ${conApp(c) ? (e.ok ? (e.app ? "encendida" : "apagada") : "—") : "no incluida"} | ${celda(c.plan || "")} | ${celda(problemas.join(", "))} |`),
+    "| | Colegio | Dirección | Versión | Correo | App | Drive | Plan | Revisar |", "|---|---|---|---|---|---|---|---|---|",
+    ...filas.map(({ c, url, e, problemas }) => `| ${problemas.length ? "✗" : "✓"} | ${celda(c.nombre)}${c.estado === "suspendido" ? " (suspendido)" : ""} | ${celda(url)} | ${celda(e.version || "—")} | ${e.ok ? si(e.correo) : "—"} | ${conApp(c) ? (e.ok ? (e.app ? "encendida" : "apagada") : "—") : "no incluida"} | ${e.ok ? driveTxt(e) : "—"} | ${celda(c.plan || "")} | ${celda(problemas.join(", "))} |`),
     "",
   ].join("\n"));
 }

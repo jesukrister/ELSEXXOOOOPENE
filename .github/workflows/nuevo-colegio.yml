@@ -1,7 +1,8 @@
 # Instala un colegio nuevo con un clic: Actions › Instalar un colegio nuevo › Run workflow, llenas el formulario y listo.
 # Deja la intranet docente, la administración y (si el plan la incluye) la app para familias y directivos.
 # Al terminar guarda colegios/<slug>.json en el repositorio, para que reciba las actualizaciones, y muestra las direcciones
-# en el resumen del trabajo.
+# en el resumen del trabajo. El Google Drive del colegio (para el banco de materiales) no se pone aquí: lo conecta el
+# colegio en su administración, pestaña «Materiales», y su clave nunca pasa por GitHub.
 # Secretos del repositorio: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CORREO_URL y CORREO_CLAVE.
 name: Instalar un colegio nuevo
 on:
@@ -54,6 +55,7 @@ jobs:
         run: |
           node --no-warnings pruebas/api.test.mjs
           node --no-warnings pruebas/app.test.mjs
+          node --no-warnings pruebas/materiales.test.mjs
       - name: Instalar
         id: instalar
         run: node scripts/nuevo-colegio.mjs

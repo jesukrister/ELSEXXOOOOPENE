@@ -79,3 +79,23 @@
 }
 .ad-tabla--app td:first-child { white-space: nowrap; }
 .ad-tabla--app th { white-space: normal; }
+/* Banco de materiales: los dos interruptores y los pasos para conectar el Google Drive */
+.ad-inter { padding: .8rem 0; border-top: 1px solid var(--linea); }
+p + .ad-inter { margin-top: .7rem; }
+.ad-inter + .ad-inter { padding-bottom: .1rem; }
+#adMatDrive > * + * { margin-top: .7rem; }
+#adMatDrive a:not(.btn) { color: var(--primario); }
+#adMatDrive h2 .ad-chip { margin-left: .3rem; vertical-align: .12em; }
+.ad-guia .insp__msg { margin-top: .6rem; }
+.ad-guia { display: grid; gap: 1rem; margin: 1rem 0; padding: 0; list-style: none; counter-reset: paso; }
+.ad-guia > li { position: relative; min-width: 0; padding-left: 2.7rem; counter-increment: paso; }
+.ad-guia > li::before { content: counter(paso); position: absolute; left: 0; top: -.1rem; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 999px; background: var(--primario-suave); color: var(--primario-oscuro); font-weight: 700; }
+.ad-guia .in-fila-botones { margin-top: .5rem; }
+.ad-conectar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .5rem; }
+.ad-conectar .campo { flex: 1 1 18rem; margin: 0; }
+.ad-form input[type="url"] { width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--linea-fuerte); border-radius: 10px; font: 400 1rem/1.35 var(--sans); background: #fff; color: var(--tinta); }
+.ad-ver summary { width: fit-content; padding: .3rem 0; color: var(--primario); font-weight: 600; cursor: pointer; }
+.ad-ver[open] { display: grid; gap: .8rem; }
+.ad-form .ad-ver textarea { font: 400 .82rem/1.45 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
+.ad-sec h3 { margin: 1.1rem 0 .3rem; font-size: 1.05rem; }
+#adMsg:not(:empty) { margin-bottom: 1.1rem; }

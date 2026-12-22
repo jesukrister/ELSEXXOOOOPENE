@@ -119,6 +119,8 @@ textarea.ap-input { min-height: 110px; resize: vertical; line-height: 1.45; }
 .ap-tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ap-tab[aria-current="page"] { color: var(--primario); }
 .ap-tab[aria-current="page"]::before { content: ""; position: absolute; top: 2px; width: 44px; height: 30px; border-radius: 999px; background: var(--primario-suave); z-index: -1; }
+/* Con seis pestañas en un celular: letra más chica para que quepan los nombres completos */
+@media (max-width: 460px) { .ap-tabs--muchas { padding-left: 2px; padding-right: 2px; } .ap-tabs--muchas .ap-tab { font-size: 10.5px; letter-spacing: -.01em; padding-left: 0; padding-right: 0; } }
 .ap-tab__punto { position: absolute; top: 6px; left: calc(50% + 8px); min-width: 18px; height: 18px; border-radius: 999px; background: var(--rojo); color: #fff; font-size: 11px; line-height: 18px; padding: 0 5px; }
 
 /* Inicio */
@@ -180,6 +182,17 @@ textarea.ap-input { min-height: 110px; resize: vertical; line-height: 1.45; }
 .ap-aviso--urgente { border-left-color: var(--rojo); }
 .ap-aviso__texto { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ap-aviso__pie { color: var(--tenue); font-size: .84rem; }
+
+/* Materiales de estudio */
+.ap-mat { display: grid; gap: .3rem; justify-items: start; padding: .9rem 0; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
+.ap-mat:first-child { border-top: 0; padding-top: .6rem; }
+.ap-mat h3 { font-size: 1.05rem; font-weight: 700; }
+.ap-mat__cab { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .45rem; color: var(--suave); font-size: .86rem; }
+.ap-mat__cab .ap-nuevo { margin-left: 0; vertical-align: 0; }
+.ap-mat__desc { white-space: pre-line; }
+.ap-mat .ap-btn { margin-top: .35rem; }
+.ap-mat .ap-btn small { font-weight: 500; }
+.ap-mat__hay { color: var(--primario); font-weight: 700; }
 
 /* Directivos */
 .ap-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }

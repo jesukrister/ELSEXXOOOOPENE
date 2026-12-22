@@ -29,7 +29,7 @@
   .lista li { font-size: 12px; line-height: 1.45; padding: 2.2mm 0 2.2mm 6mm; border-bottom: 1px solid var(--linea); position: relative; }
   .lista li::before { content: ""; position: absolute; left: 0; top: 3.6mm; width: 7px; height: 7px; border-radius: 50%; background: var(--azul); }
   .lista li:last-child { border-bottom: 0; }
-  .pasos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 0 0 6mm; }
+  .pasos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 0 0 5mm; }
   .paso { background: var(--suave); border-radius: 10px; padding: 3.5mm; font-size: 11.2px; line-height: 1.4; color: var(--gris); }
   .paso b { display: block; color: var(--tinta); font-size: 12.5px; margin-bottom: 1mm; }
   .paso i { font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--azul); color: #fff; font-size: 11px; font-weight: 700; margin-bottom: 2mm; }
@@ -72,7 +72,7 @@
     <div class="tarj"><b>Anotaciones al instante</b><span>Las faltas del reglamento de tu colegio como botones. Las graves llegan por correo a Inspectoría o Convivencia.</span></div>
     <div class="tarj"><b>Pruebas que se corrigen solas</b><span>CorrigeYa dentro de la intranet: pruebas con el membrete del colegio, hojas de respuestas y corrección con la cámara. Los cursos y listas llegan solos.</span></div>
     <div class="tarj"><b>Entrevistas, agenda y sala</b><span>Entrevistas con acuerdos y acta para firmar, agenda de pruebas y entregas, y el plano de la sala listo para imprimir.</span></div>
-    <div class="tarj"><b>Nada se pierde</b><span>Guardado automático en el equipo, copia antes de cada cambio y respaldo completo todas las noches.</span></div>
+    <div class="tarj"><b>Banco de materiales</b><span>Las guías, lecturas y presentaciones del equipo en un solo lugar, para buscarlas y descargarlas. Los archivos quedan en el Google Drive del colegio.</span></div>
   </div>
   <div class="pie"><span>Intranet Docente</span><span>Imágenes con datos inventados</span></div>
 </section>
@@ -89,7 +89,7 @@
   <div class="grid">
     <div class="tarj"><b>Notas al día</b><span>Cada nota que se anota en la intranet aparece en la app, con promedios de proceso y producto, por semestre y del año.</span></div>
     <div class="tarj"><b>Avisos al celular</b><span>Notas nuevas, pruebas que vienen y avisos del colegio. La notificación nunca dice la nota.</span></div>
-    <div class="tarj"><b>Agenda del curso</b><span>Las pruebas y entregas que anotan los profesores, con recordatorio la tarde anterior.</span></div>
+    <div class="tarj"><b>Agenda y materiales</b><span>Las pruebas y entregas del curso, con recordatorio la tarde anterior, y las guías y lecturas que suben los profesores, por asignatura.</span></div>
     <div class="tarj"><b>Avisos del colegio</b><span>Dirección publica a todo el colegio o a algunos cursos; el profesor jefe, a su curso. Normal, importante o urgente.</span></div>
     <div class="tarj"><b>Resumen para directivos</b><span>Promedio de cada curso, quiénes tienen asignaturas bajo 4,0 y faltas graves recientes, en el celular.</span></div>
     <div class="tarj"><b>Entrar es simple</b><span>RUT del estudiante y un código impreso por familia. No pide correo ni teléfono. Cada familia ve solo a su estudiante.</span></div>
@@ -103,16 +103,17 @@
       <h2>Para el equipo directivo</h2>
       <ul class="lista">
         <li><b>Notas de todos los cursos</b> en una sola vista, para UTP y Dirección.</li>
+        <li><b>Los materiales del equipo:</b> todo lo que han subido los profesores, cuánto lleva cada uno y la opción de esconder o borrar.</li>
         <li><b>Administración propia:</b> el colegio sube sus listas desde Excel, invita a sus profesores por correo y elige qué módulos usar.</li>
         <li><b>Tu reglamento, tus reglas:</b> las faltas, a quién se avisa y el peso de las notas de proceso los define el colegio.</li>
-        <li><b>Respaldo en un clic:</b> todos los datos del colegio en un archivo, cuando lo necesites.</li>
+        <li><b>Nada se pierde:</b> guardado automático, copia antes de cada cambio, respaldo todas las noches y todos los datos del colegio en un archivo cuando lo necesites.</li>
         <li><b>En el celular, como una app:</b> se instala desde el navegador, con PIN de 4 números en el equipo propio.</li>
       </ul>
     </div>
     <div><img class="cel" src="img-celular.png" alt="La intranet en el celular"></div>
   </div>
 
-  <h2 style="margin-top:6mm">Así se implementa</h2>
+  <h2 style="margin-top:4mm">Así se implementa</h2>
   <div class="pasos">
     <div class="paso"><i>1</i><b>Instalación</b>Tu intranet y tu app, con el nombre, logo y color del colegio.</div>
     <div class="paso"><i>2</i><b>Listas</b>Cargamos tus Excel y dejamos listos los códigos de las familias.</div>

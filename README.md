@@ -10,10 +10,12 @@ Una intranet para profesores y una app para familias y directivos, que se instal
 - Registro de entrevistas, agenda de pruebas y guardado automático en el equipo.
 - PIN por equipo y copias de seguridad automáticas (antes de cada cambio y todas las noches).
 - **Pruebas y hojas de respuestas** (módulo «pruebas», encendido de partida): CorrigeYa integrado como parte de la intranet, con su menú (Mis pruebas, Crear prueba, Corregir con la cámara, Resultados por curso, Ayuda), los colores, la letra y los títulos del colegio. Cada profe arma pruebas y guías con el membrete del colegio, imprime las hojas de respuestas y las corrige con la cámara. Sus cursos (uno por asignatura) y las listas con N° de lista y PIE llegan solos desde la intranet, sin RUT. Las pruebas y sus notas quedan en el computador de cada profe (no en el servidor del colegio), con respaldo descargable; en un computador compartido, cada profe tiene las suyas aparte.
+- **Banco de materiales** (módulo «materiales», apagado de partida): los profesores suben las guías, lecturas y presentaciones que hacen (PDF, Word, PowerPoint, Excel, OpenDocument, JPG o PNG de hasta 20 MB) o comparten un enlace, y todos pueden buscarlas, filtrarlas y descargarlas. Con «Solo para profesores» se guardan pautas y solucionarios. UTP y dirección ven todo lo subido y cuánto lleva cada profesor (también los que llevan 0), y pueden esconder o borrar. Los archivos quedan en el Google Drive de cada colegio, no en la base de datos.
 - **Administración del colegio** (`/admin/`): datos, logo y color del colegio, módulos contratados, cursos y asignaturas, carga de estudiantes y profesores desde Excel, invitaciones por correo, reglamento, respaldo completo y registro de cambios.
 
 **App del colegio** (`/app/`, plan «Intranet + App»):
 - **Familias y estudiantes** entran con el RUT del estudiante y un código impreso (8 letras y números). Ven las notas que anotan los profesores en la intranet, con promedios por semestre y del año; la agenda del curso; los avisos del colegio y, si el colegio lo activa, las faltas graves y gravísimas. Una familia puede tener varios estudiantes.
+- **Materiales de estudio** (módulo «appMateriales», apagado de partida): los materiales del curso del estudiante, por asignatura y con los nuevos marcados. El servidor revisa en cada descarga que el material sea de su curso, que no sea solo para profesores y que no esté escondido.
 - **Notificaciones al celular** (Web Push, sin costo): notas nuevas (agrupadas, entre 8:00 y 21:00, nunca con la nota), fechas nuevas de la agenda, recordatorio la tarde anterior a una prueba, avisos del colegio y faltas graves. El servicio de notificaciones del navegador recibe un aviso vacío; el texto lo pide el celular al servidor del colegio.
 - **Directivos** (cuentas con «Administración» o «Directivo»): resumen de cada curso (promedio, asignaturas bajo 4,0, faltas graves) y avisos a todo el colegio o a algunos cursos. El profesor o la profesora jefe publica avisos a su curso.
 - **Administración › App:** cuántas familias entraron por curso, códigos por curso, hojas para imprimir (6 por página) y «Cambiar» un código perdido.
@@ -26,10 +28,11 @@ Una intranet para profesores y una app para familias y directivos, que se instal
 | `servidor/worker.js` | El servidor (Cloudflare Worker). Crea solo sus tablas la primera vez. |
 | `publico/` | Las páginas: `intranet/` (profesores), `admin/` (administración del colegio), `app/` (familias y directivos), `base/` (estilos compartidos y el lector de Excel) y la portada que lleva a las tres. |
 | `correo/correo.gs` | El script de Google que envía los códigos y avisos por correo. |
+| `publico/admin/drive.gs` | El script de Google con que cada colegio conecta su Drive para el banco de materiales. Se copia desde `/admin/`, con la clave ya puesta. |
 | `colegios/` | Una ficha `.json` por colegio instalado. `_ejemplo.json` es solo un ejemplo. |
 | `scripts/` | `nuevo-colegio.mjs` (instalar), `actualizar-todos.mjs`, `estado-colegios.mjs`, `suspender.mjs` y `local.mjs` (la demo en tu computador). |
 | `.github/workflows/` | Los botones de GitHub: instalar un colegio, actualizar todos, estado de los colegios y suspender o reactivar. |
-| `pruebas/` | Las pruebas automáticas, con un colegio inventado: `api.test.mjs` (servidor), `app.test.mjs` (app y notificaciones) y `ui.test.mjs` (navegador). |
+| `pruebas/` | Las pruebas automáticas, con un colegio inventado: `api.test.mjs` (servidor), `app.test.mjs` (app y notificaciones), `materiales.test.mjs` (banco de materiales, con un Google Drive de mentira) y, en el navegador, `ui.test.mjs` y `ui-materiales.test.mjs`. |
 | `docs/` | Contrato, encargo de tratamiento de datos, política de privacidad, guía para el colegio y ficha de venta. |
 | `capturas/` | Imágenes de la intranet con datos inventados, para la ficha y las presentaciones. |
 
@@ -47,7 +50,7 @@ node scripts/local.mjs --demo --abrir
 
 Abre `http://localhost:8787/intranet/`. Puedes entrar como `direccion@demo.test` (administración) o `lenguaje@demo.test`, `matematica@demo.test`, etc. La contraseña de todos es `Demo.2026!`. La app está en `http://localhost:8787/app/`: la consola muestra el RUT y el código de un apoderado de prueba, y los directivos entran con su correo en «¿Trabajas en el colegio?». Todos los datos son inventados. Esto sirve para mostrársela a un colegio en una reunión.
 
-Para un colegio vacío, usa `node scripts/local.mjs`. Ahí los códigos de entrada aparecen en la consola. Los datos quedan en `.local/`, y `--borrar` empieza de cero.
+Para un colegio vacío, usa `node scripts/local.mjs`. Ahí los códigos de entrada aparecen en la consola. Los datos quedan en `.local/`, y `--borrar` empieza de cero. La demo trae el banco de materiales encendido y conectado a un Google Drive de mentira (los archivos quedan en `.local/`). Si ya tenías la demo de antes, ábrela una vez con `--demo --borrar` para que traiga lo nuevo.
 
 ## 2. Preparar todo una sola vez
 
@@ -97,6 +100,21 @@ Si lo corres en tu computador, sube esa ficha a GitHub para que el colegio recib
   - Otra opción es comprar un dominio para el producto y darle un subdominio a cada colegio (`losandes.tudominio.cl`).
 - **Después de instalar:** la persona de administración entra a `/intranet/` con «Primera vez u olvidé mi contraseña». Luego abre «Administración del colegio» en el menú y sigue la lista «Para dejar lista la intranet» (ver `docs/guia-para-el-colegio.md`).
 
+### El Google Drive de cada colegio (para el banco de materiales)
+
+Solo hace falta si el colegio va a usar el banco de materiales. Se hace una vez por colegio y toma unos 5 minutos:
+
+1. En `/admin/`, pestaña **Materiales**, están los pasos y los botones «Copiar el código» y «Copiar el manifiesto». El código ya trae la clave de ese colegio.
+2. Con la cuenta de Google **del colegio** se pega en un proyecto nuevo de Apps Script, se ejecuta `probar` y se publica como aplicación web.
+3. Se pega la dirección que termina en `/exec` y se toca «Conectar».
+
+Lo que conviene saber:
+- **Cada colegio usa su propia cuenta de Google.** El script pide el permiso `drive.file`, que solo alcanza a los archivos que él mismo creó: la intranet no puede ver el resto del Drive.
+- **El archivo no pasa por la base de datos.** En D1 van solo los datos (título, tipo, asignatura, cursos, autor). El servidor recibe el archivo y lo manda directo a Drive, y al descargarlo revisa el permiso antes de entregarlo. Nadie recibe un enlace de Drive.
+- **Si hay que conectar de nuevo**, usa el mismo proyecto de Apps Script: Google no deja ver los archivos a un proyecto distinto del que los subió. La administración avisa antes de cambiarlo.
+- **Google Workspace:** si al publicar no aparece «Cualquier usuario», el administrador de Workspace del colegio lo tiene restringido. Pídele que lo permita para esa cuenta o usa una cuenta de Gmail del colegio.
+- **Desde el instalador** (opcional): si ya publicaste el script de ese colegio, agrega `--drive-url` y `--drive-clave`. No los pongas en `secretos.local.json`: ese archivo es compartido y los materiales de un colegio terminarían en el Drive de otro.
+
 ## 4. Actualizar todos los colegios
 
 Cada vez que subes a `main` un cambio en `servidor/`, `publico/` o `colegios/`, GitHub hace lo siguiente:
@@ -108,7 +126,7 @@ A mano: `node scripts/actualizar-todos.mjs`, o `--solo colegio-los-andes` para u
 
 Antes de cada cambio, sube el número `VERSION` al comienzo de `servidor/worker.js` y el `?v=` de los archivos en los `index.html`. Así los navegadores cargan lo nuevo.
 
-**Cambiar de plan:** en la ficha del colegio pon `"app": false` (solo intranet) o bórralo (intranet + app) y actualiza ese colegio. Con `"modulos_apagados": ["appAnotaciones"]` decides qué módulos parten apagados en un colegio nuevo (después los decide el colegio).
+**Cambiar de plan:** en la ficha del colegio pon `"app": false` (solo intranet) o bórralo (intranet + app) y actualiza ese colegio. Con `"modulos_apagados": ["pruebas"]` decides qué otros módulos parten apagados en un colegio nuevo (después los decide el colegio). El banco de materiales (`materiales` y `appMateriales`) y las anotaciones en la app (`appAnotaciones`) siempre parten apagados.
 
 ## 5. Estado, suspender o dar de baja un colegio
 
@@ -135,8 +153,10 @@ Las notas no se copian a GitHub, a propósito, por privacidad.
 ## 7. Pruebas
 
 ```
-npm run probar            # servidor y app: colegio inventado de punta a punta
+npm run probar            # servidor, app y banco de materiales: colegio inventado de punta a punta
 node pruebas/ui.test.mjs  # navegador: intranet, administración y app (necesita Playwright y Chromium)
+node pruebas/ui-materiales.test.mjs  # navegador: el banco de materiales de punta a punta
+node pruebas/con-workerd.mjs         # el banco en el motor de Cloudflare (después de npm install)
 CORRIGEYA=/ruta/a/corrigeya node pruebas/con-corrigeya.mjs  # navegador: CorrigeYa de verdad dentro de la intranet
 ```
 
@@ -166,4 +186,5 @@ Con 3 colegios cubres los costos fijos. Cada colegio nuevo casi no suma costo de
 - Una cuenta de Cloudflare con Workers Paid admite cientos de Workers y bases D1, de sobra para este uso.
 - Cada colegio usa un «cron» cada minuto: avisos de notas a las familias, recordatorios, cola de notificaciones y copia nocturna. Cloudflare limita la cantidad de crons por cuenta (revisa el límite vigente en su documentación si llegas a muchos colegios).
 - La app es una web app (PWA), no una app de tienda. Funciona en Android y iPhone; en iPhone las notificaciones necesitan iOS 16.4 o más nuevo y agregarla a la pantalla de inicio.
+- **Banco de materiales:** 20 MB por archivo y 40 materiales nuevos por profesor al día. El espacio es el del Google Drive del colegio (una cuenta gratis trae 15 GB). Al borrar un material, su archivo se va a la papelera de ese Drive.
 - Los datos quedan en servidores de Cloudflare fuera de Chile. Eso se informa en el contrato y en el encargo de tratamiento (`docs/`).
