@@ -1,6 +1,6 @@
 # Anexo: encargo de tratamiento de datos personales
 
-> **Borrador.** Se basa en la Ley N° 19.628 sobre protección de la vida privada, modificada por la Ley N° 21.719, que rige desde diciembre de 2026. Revísalo con un abogado. Los textos entre [corchetes] se completan.
+> **Borrador.** Se basa en la Ley N° 19.628 sobre protección de la vida privada, modificada por la Ley N° 21.719, que empieza a regir el 15 de octubre de 2027 (la Ley N° 21.855 postergó la fecha original, de diciembre de 2026). Revísalo con un abogado. Los textos entre [corchetes] se completan.
 
 Este anexo es parte del contrato de prestación de servicios Intranet Docente y App del colegio entre [PROVEEDOR] (el «Encargado») y [SOSTENEDOR] / [COLEGIO] (el «Responsable»).
 
