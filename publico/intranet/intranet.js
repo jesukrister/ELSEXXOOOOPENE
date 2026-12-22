@@ -389,6 +389,10 @@
     ext: ico('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'),
     flecha: ico('<path d="m6 9 6 6 6-6"/>'),
     prueba: ico('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/>'),
+    lapiz: ico('<path d="M12 20h9"/><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z"/>'),
+    camara: ico('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>'),
+    resultados: ico('<path d="M21 12c.55 0 1-.45.95-1A10 10 0 0 0 13 2.05c-.55-.06-1 .4-1 .95v8a1 1 0 0 0 1 1z"/><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>'),
+    ayuda: ico('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'),
   };
   /* ext: se abre en la app (o en el sitio); "" = esa función está apagada → «Pronto». curso: pestaña de un curso.
      Sin destino: aún no existe → «Pronto», con lo que hará (d). */
@@ -398,7 +402,11 @@
         { id: "notas", t: "Notas", ico: "notas", curso: "notas", activo: !!info.notas },
       ] },
       { g: "pruebas", t: "Pruebas", ico: "prueba", items: [
-        { id: "pruebas", t: "Pruebas y hojas de respuestas", ico: "prueba", vista: true, activo: !!info.pruebas },
+        { id: "pruebas", t: "Mis pruebas", ico: "prueba", vista: true, activo: !!info.pruebas },
+        { id: "pruebas-crear", t: "Crear prueba", ico: "lapiz", vista: true, activo: !!info.pruebas },
+        { id: "pruebas-corregir", t: "Corregir con la cámara", ico: "camara", vista: true, activo: !!info.pruebas },
+        { id: "pruebas-cursos", t: "Resultados por curso", ico: "resultados", vista: true, activo: !!info.pruebas },
+        { id: "pruebas-ayuda", t: "Ayuda de pruebas", ico: "ayuda", vista: true, activo: !!info.pruebas },
       ] },
       { g: "estudiantes", t: "Mis estudiantes", ico: "grupo", items: [
         { id: "jefatura", t: "Jefatura", ico: "jefe", vista: true },
@@ -535,7 +543,7 @@
     const it = itemMenu(r.vista === "pronto" ? r.k : r.vista);
     if ((info.clases || (info.agenda && r.vista === "agenda")) && VISTAS_CL.includes(r.vista)) return { clases: pintarMisClases, planificaciones: pintarPlanificaciones, oa: pintarOa, agenda: pintarAgenda, calendario: pintarCalendario }[r.vista](c, r, cab);
     if (VISTAS_SEG.includes(r.vista) && info[r.vista]) return { informes: pintarInformes, entrevistas: pintarEntrevistas, alertas: pintarAlertas }[r.vista](c, r, cab);
-    if (r.vista === "pruebas" && info.pruebas) return pintarPruebas(c, cab);
+    if (esVistaCY(r.vista) && info.pruebas) return pintarPruebas(c);
     if (r.vista === "perfil") {
       const j = jefaturas();
       c.innerHTML = cab({ id: "perfil", ico: "perfil" }, "Mi perfil", "") + `
@@ -1811,90 +1819,116 @@
 
   /* ---------- Mis cursos ---------- */
   /* ---------- Pruebas y hojas de respuestas: CorrigeYa dentro de la intranet (módulo «pruebas») ----------
-     CorrigeYa (corrigeya.cl) se abre en un recuadro: el profe arma pruebas y guías con el membrete del colegio, imprime
-     las hojas de respuestas y las corrige con la cámara. La intranet le manda por postMessage, solo a corrigeya.cl, el
-     nombre y el logo del colegio, el nombre del profe y sus cursos con la lista en orden (N° de lista y nombre; nunca el
-     RUT). Con ?perfil=, CorrigeYa guarda aparte en este navegador lo de cada profe (computadores compartidos).
-     El recuadro vive fuera de #intranet: al repintar no se recarga y no se pierde lo que el profe está haciendo. */
+     CorrigeYa (corrigeya.cl) se abre en modo nativo: con los colores del colegio, la letra y los títulos de la intranet, y
+     sin su marca ni sus pestañas (en el computador las partes están en el menú «Pruebas»; en el celular, abajo). Así el
+     profe arma pruebas con el membrete del colegio, imprime las hojas de respuestas y las corrige con la cámara sin salir.
+     La intranet le manda por postMessage, solo a corrigeya.cl, el nombre y el logo del colegio, el nombre del profe y sus
+     cursos con la lista en orden (N° de lista y nombre; nunca el RUT). Con ?perfil=, CorrigeYa guarda aparte en este
+     navegador lo de cada profe (computadores compartidos). El recuadro vive fuera de #intranet: al cambiar de parte o
+     repintar no se recarga y no se pierde lo que el profe está haciendo. */
   const CORRIGEYA = "https://corrigeya.cl";
+  // Parte del menú → sección de CorrigeYa (y al revés, para marcar el menú cuando se cambia de parte adentro)
+  const CY_VISTAS = { pruebas: "inicio", "pruebas-crear": "crear", "pruebas-corregir": "corregir", "pruebas-cursos": "cursos", "pruebas-ayuda": "ayuda" };
+  const CY_DE_SECCION = Object.fromEntries(Object.entries(CY_VISTAS).map(([v, s]) => [s, v]));
+  const CY_PESTANA = { inicio: "inicio", crear: "prueba", corregir: "corregir", cursos: "cursos", ayuda: "manual" };
+  // Los colores del grupo «Pruebas» del menú (los mismos de intranet.css), para el ícono de cada título
+  const CY_GRUPO = { gf: "#e6f6f1", gt: "#0f766e" };
+  const esVistaCY = (v) => Object.prototype.hasOwnProperty.call(CY_VISTAS, v);
   let cyDatos = null;
+  const marcoDeCY = () => { const m = $("inCy"); return m ? m.querySelector("iframe") : null; };
+  const letraCY = () => Math.max(0, Math.min(2, (Number(document.documentElement.getAttribute("data-letra")) || 1) - 1));
+  function colorCY() {
+    const c = getComputedStyle(document.documentElement).getPropertyValue("--primario").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(c) ? c : "";
+  }
+  function mandarCY(msg) {
+    const f = marcoDeCY();
+    if (f && f.contentWindow) f.contentWindow.postMessage({ v: 1, ...msg }, CORRIGEYA);
+  }
   function marcoCY() {
     const m = $("inCy");
     if (!m) return;
     const r = ruta();
-    const ver = st.paso === "listo" && !!info && !!info.pruebas && !!info.corrigeya && !PANEL && !r.curso && r.vista === "pruebas";
+    const ver = st.paso === "listo" && !!info && !!info.pruebas && !!info.corrigeya && !PANEL && !r.curso && esVistaCY(r.vista);
     const perfil = info && info.corrigeya ? info.corrigeya.perfil : "";
     let f = m.querySelector("iframe");
     // Sin sesión o con otro profe: el recuadro se quita (el siguiente profe abre el suyo)
-    if (f && (!info || !perfil || f.dataset.perfil !== perfil)) { f.remove(); f = null; cyDatos = null; st.cyEstado = ""; }
+    if (f && (!info || !perfil || f.dataset.perfil !== perfil)) { f.remove(); f = null; cyDatos = null; st.cyEstado = ""; st.cyError = false; st.cySeccion = ""; }
+    const seccion = ver ? CY_VISTAS[r.vista] : "";
     if (ver && !f) {
       f = document.createElement("iframe");
       f.dataset.perfil = perfil;
-      f.title = "CorrigeYa: pruebas y hojas de respuestas";
+      f.title = "Pruebas y hojas de respuestas";
       f.allow = "camera; fullscreen; clipboard-write";
       f.referrerPolicy = "no-referrer";
-      f.src = `${CORRIGEYA}/app/?${new URLSearchParams({ intranet: location.origin, perfil })}`;
+      const q = { intranet: location.origin, perfil, nativa: "1", letra: String(letraCY()), gf: CY_GRUPO.gf, gt: CY_GRUPO.gt };
+      if (colorCY()) q.color = colorCY();
+      f.src = `${CORRIGEYA}/app/?${new URLSearchParams(q)}#${CY_PESTANA[seccion]}`;
+      st.cySeccion = seccion;
       m.append(f);
+    } else if (ver && seccion !== st.cySeccion) {
+      // Otra parte del menú: CorrigeYa cambia de parte sin recargarse
+      st.cySeccion = seccion;
+      mandarCY({ tipo: "intranet:ir", seccion });
     }
-    if (!ver) st.cyBajado = false;
+    document.body.classList.toggle("en-pruebas", ver);
     m.hidden = !ver;
   }
   async function enviarDatosCY(forzar) {
-    const f = $("inCy") && $("inCy").querySelector("iframe");
-    if (!f || !f.contentWindow) return;
+    if (!marcoDeCY()) return;
     try {
       if (forzar || !cyDatos || Date.now() - cyDatos.t > 5 * 60e3) {
-        if (forzar) estadoCY("Trayendo tus cursos de la intranet…");
         cyDatos = { j: await conSesion("/curso/intranet/corrigeya"), t: Date.now() };
       }
-      f.contentWindow.postMessage({ tipo: "intranet:datos", v: 1, ...cyDatos.j }, CORRIGEYA);
+      mandarCY({ tipo: "intranet:datos", ...cyDatos.j });
     } catch (e) {
       if (e && e.salir) { fallo(e); return; }
-      estadoCY("No se pudieron llevar tus cursos a CorrigeYa: " + ((e && e.message === "Failed to fetch") ? "sin conexión." : (e && e.message) || "inténtalo de nuevo."), true);
+      estadoCY("No se pudieron llevar tus cursos a las pruebas: " + ((e && e.message === "Failed to fetch") ? "sin conexión." : (e && e.message) || "inténtalo de nuevo."), true);
     }
   }
+  // Lo que pasa con los cursos: si todo va bien solo lo oye un lector de pantalla; si algo falla, se ve arriba.
   function estadoCY(texto, error) {
     st.cyEstado = texto; st.cyError = !!error;
     const x = $("inCyEstado");
-    if (x) { x.textContent = texto; x.classList.toggle("in-cy__estado--error", !!error); requestAnimationFrame(altoCY); if (error && celularCY()) window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (!x) return;
+    x.className = error ? "in-cy__error" : "in-oculto";
+    x.innerHTML = error ? `<span>${esc(texto)}</span><button type="button" class="btn btn--suave btn--chico" data-a="cy-actualizar">Reintentar</button>` : esc(texto);
+    requestAnimationFrame(altoCY);
   }
   window.addEventListener("message", (e) => {
-    const f = $("inCy") && $("inCy").querySelector("iframe");
+    const f = marcoDeCY();
     if (!f || e.source !== f.contentWindow || e.origin !== CORRIGEYA || !info) return;
     const d = e.data && typeof e.data === "object" ? e.data : {};
     if (d.tipo === "corrigeya:listo") enviarDatosCY(false);
-    else if (d.tipo === "corrigeya:recibido") estadoCY(+d.cursos === 1 ? "Tu curso está en CorrigeYa, con la lista de la intranet." : `Tus ${+d.cursos || 0} cursos están en CorrigeYa (uno por asignatura), con la lista de la intranet.`);
-    else if (d.tipo === "corrigeya:rechazado") estadoCY("No conectaste CorrigeYa con la intranet: tus cursos no se traspasaron. Toca «Traer mis cursos» para intentarlo de nuevo.", true);
-    else if (d.tipo === "corrigeya:error") estadoCY(String(d.error || "CorrigeYa no pudo recibir tus cursos.").slice(0, 200), true);
+    else if (d.tipo === "corrigeya:pedir") enviarDatosCY(true);
+    else if (d.tipo === "corrigeya:recibido") estadoCY(+d.cursos === 1 ? "Tu curso está en Pruebas, con la lista de la intranet." : `Tus ${+d.cursos || 0} cursos están en Pruebas (uno por asignatura), con la lista de la intranet.`);
+    else if (d.tipo === "corrigeya:rechazado") estadoCY("Tus cursos no se traspasaron a Pruebas.", true);
+    else if (d.tipo === "corrigeya:error") estadoCY(String(d.error || "No se pudieron recibir tus cursos.").slice(0, 200), true);
+    else if (d.tipo === "corrigeya:seccion" && Object.prototype.hasOwnProperty.call(CY_DE_SECCION, d.seccion)) {
+      // Se cambió de parte adentro (por ejemplo, de «Imprimir» a «Corregir»): el menú y la dirección lo siguen
+      st.cySeccion = d.seccion;
+      const r = ruta(), v = CY_DE_SECCION[d.seccion];
+      if (!r.curso && esVistaCY(r.vista) && r.vista !== v) {
+        history.replaceState(null, "", "#v=" + v);
+        hashAntes = location.hash;
+        pintarMenu();
+      }
+    }
   });
-  function pintarPruebas(c, cab) {
-    c.innerHTML = '<div class="in-pruebas">' + cab(itemMenu("pruebas"), "Pruebas y hojas de respuestas",
-      "Arma pruebas y guías con el membrete del colegio, imprime las hojas de respuestas y corrígelas con la cámara del celular. Tus cursos y sus listas llegan solos desde la intranet.")
-      + `<div class="in-cy__barra">
-          <p class="in-cy__estado${st.cyError ? " in-cy__estado--error" : ""}" id="inCyEstado" role="status">${esc(st.cyEstado || "Abriendo CorrigeYa…")}</p>
-          <div class="in-fila-botones">
-            <button type="button" class="btn btn--suave btn--chico" data-a="cy-actualizar">Traer mis cursos</button>
-            ${document.fullscreenEnabled ? '<button type="button" class="btn btn--suave btn--chico in-cy__completa" data-a="cy-completa">Pantalla completa</button>' : ""}
-          </div>
-        </div>
-        <p class="in-ayuda in-cy__nota">Lo que haces en CorrigeYa queda en este navegador, separado del de otros profesores. Para respaldarlo y tenerlo también en otro equipo, crea tu cuenta gratis en CorrigeYa (botón «👤 Entrar», arriba a la derecha).</p></div>`;
+  // Letra grande en la intranet → también en las pruebas
+  new MutationObserver(() => { if (marcoDeCY()) mandarCY({ tipo: "intranet:tema", letra: letraCY() }); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-letra"] });
+  function pintarPruebas(c) {
+    c.innerHTML = `<div id="inMsg">${msgHtml()}</div><div id="inCyEstado" class="${st.cyError ? "in-cy__error" : "in-oculto"}" role="status">${st.cyError
+      ? `<span>${esc(st.cyEstado)}</span><button type="button" class="btn btn--suave btn--chico" data-a="cy-actualizar">Reintentar</button>` : esc(st.cyEstado || "")}</div>`;
     requestAnimationFrame(altoCY);
   }
-  // El recuadro llega justo hasta abajo de la pantalla: CorrigeYa se usa sin mover la página y sus ventanas
-  // quedan centradas en lo que se ve.
-  // En el celular no alcanza: CorrigeYa ocupa toda la pantalla bajo la barra de arriba y la página baja sola hasta él
-  // (los botones de la intranet quedan justo arriba; si algo falla, se sube para mostrarlo).
-  function celularCY() { return window.matchMedia("(max-width: 700px)").matches; }
+  // Las pruebas ocupan todo lo que queda de la pantalla (sin mover la página): sus ventanas quedan centradas en lo que se ve
   function altoCY() {
     const m = $("inCy");
     if (!m || m.hidden || document.fullscreenElement === m) return;
-    const barra = document.querySelector(".barra"), alto = barra ? barra.offsetHeight : 0;
     const arriba = m.getBoundingClientRect().top + window.scrollY;
-    m.style.height = (celularCY() ? Math.max(480, window.innerHeight - alto - 8) : Math.max(520, Math.floor(window.innerHeight - arriba - 16))) + "px";
-    if (celularCY() && !st.cyBajado && !st.cyError) {
-      st.cyBajado = true;
-      window.scrollTo({ top: Math.max(0, arriba - alto - 4), behavior: "smooth" });
-    }
+    m.style.height = Math.max(window.innerWidth <= 700 ? 440 : 520, Math.floor(window.innerHeight - arriba)) + "px";
   }
   window.addEventListener("resize", () => requestAnimationFrame(altoCY));
 
@@ -3660,7 +3694,6 @@
     if (!b || !caja() || !caja().contains(b) || st.ocupado) return;
     const a = b.dataset.a, r = ruta();
     if (a === "salir") { salir(true); return; }
-    if (a === "cy-completa") { const m = $("inCy"); if (m && m.requestFullscreen) m.requestFullscreen().catch(() => {}); return; }
     if (a === "cy-actualizar") { enviarDatosCY(true); return; }
     if (a === "primera") {
       const correo = ($("inCorreo") && $("inCorreo").value.trim()) || st.correo;

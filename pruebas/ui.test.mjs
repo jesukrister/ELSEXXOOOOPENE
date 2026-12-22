@@ -300,16 +300,18 @@ te = await p.textContent("body");
 prueba("al abrir un curso ve a sus estudiantes", te.includes(pila), te.slice(0, 300));
 await ctx.close();
 
-console.log("Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet)");
-// Un CorrigeYa de mentira en https://corrigeya.cl/app/: avisa que está listo y devuelve cuántos cursos recibió.
-// (CorrigeYa de verdad se prueba en su propio repositorio.)
+console.log("Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet, en modo nativo)");
+// Un CorrigeYa de mentira en https://corrigeya.cl/app/: avisa que está listo, guarda lo que le llega y responde como el de
+// verdad. (CorrigeYa de verdad dentro de la intranet se prueba con pruebas/con-corrigeya.mjs.)
 const CY_FALSO = `<!doctype html><meta charset="utf-8"><title>CorrigeYa</title><body>CorrigeYa<script>
   const q = new URLSearchParams(location.search), o = q.get("intranet");
   window.recibidos = [];
+  window.mandar = (m) => parent.postMessage({ v: 1, ...m }, o);
   addEventListener("message", (e) => { if (e.origin !== o || e.source !== parent) return; window.recibidos.push(e.data);
-    document.title = "recibido " + window.recibidos.length; parent.postMessage({ tipo: "corrigeya:recibido", v: 1, cursos: e.data.cursos.length }, o); });
-  parent.postMessage({ tipo: "corrigeya:listo", v: 1 }, o);
+    if (e.data.tipo === "intranet:datos") mandar({ tipo: "corrigeya:recibido", cursos: e.data.cursos.length }); });
+  mandar({ tipo: "corrigeya:listo" });
 </script>`;
+const datosRecibidos = (fr) => fr.evaluate(() => window.recibidos.filter((m) => m.tipo === "intranet:datos"));
 ctx = await contexto({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
 await ctx.route("https://corrigeya.cl/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: CY_FALSO }));
 p = await ctx.newPage(); vigilar(p, "pruebas");
@@ -321,42 +323,69 @@ await p.click("#inEntrar button[type=submit]");
 await p.waitForTimeout(1200);
 const despues5 = await p.$("text=Ahora no");
 if (despues5) { await despues5.click(); await p.waitForTimeout(300); }
-prueba("el menú tiene «Pruebas y hojas de respuestas»", (await p.textContent("#inMenu")).includes("Pruebas y hojas de respuestas"));
+const menu5 = await p.textContent("#inMenu");
+prueba("el menú «Pruebas» trae Mis pruebas, Crear prueba, Corregir con la cámara, Resultados por curso y Ayuda", ["Mis pruebas", "Crear prueba", "Corregir con la cámara", "Resultados por curso", "Ayuda de pruebas"].every((t) => menu5.includes(t)));
 await p.click("#inMenu a[href='#v=pruebas']");
 await p.waitForSelector("#inCy iframe");
 const src = await p.getAttribute("#inCy iframe", "src");
 const u = new URL(src);
-prueba("abre corrigeya.cl/app/ con el origen de la intranet y el perfil del profe", u.origin === "https://corrigeya.cl" && u.pathname === "/app/" && u.searchParams.get("intranet") === ORIGEN && /^[0-9a-f]{32}$/.test(u.searchParams.get("perfil") || ""), src);
+prueba("abre corrigeya.cl/app/ en modo nativo: origen, perfil, color del colegio, letra e inicio", u.origin === "https://corrigeya.cl" && u.pathname === "/app/" && u.searchParams.get("intranet") === ORIGEN && /^[0-9a-f]{32}$/.test(u.searchParams.get("perfil") || "") && u.searchParams.get("nativa") === "1" && u.searchParams.get("color") === "#2d6a4f" && u.searchParams.get("letra") === "0" && /^#[0-9a-f]{6}$/.test(u.searchParams.get("gf")) && u.hash === "#inicio", src);
 const marco = () => p.frames().find((f) => f.url().startsWith("https://corrigeya.cl/"));
-await p.waitForFunction(() => /CorrigeYa/.test((document.getElementById("inCyEstado") || {}).textContent || "") && !/Abriendo/.test(document.getElementById("inCyEstado").textContent), null, { timeout: 8000 }).catch(() => null);
-let rec = await marco().evaluate(() => window.recibidos);
-prueba("la intranet le manda sus cursos a CorrigeYa solo cuando CorrigeYa avisa que está listo", rec.length === 1 && rec[0].tipo === "intranet:datos" && rec[0].v === 1, rec.length);
-prueba("…con el colegio, el profe y la lista (sin RUT)", rec[0].colegio.nombre.startsWith("Colegio Ejemplo del Valle") && /^data:image\/png;base64,/.test(rec[0].colegio.logo || "") && rec[0].profesor.nombre === "Jorge Matemática Prueba" && rec[0].cursos[0].curso === "7° básico A" && rec[0].cursos[0].estudiantes.length === 18 && !/\d{6,8}-[\dkK]/.test(JSON.stringify(rec[0])), { colegio: rec[0].colegio && rec[0].colegio.nombre, profe: rec[0].profesor, n: rec[0].cursos && rec[0].cursos.map((c) => c.curso + ":" + c.estudiantes.length), rut: (JSON.stringify(rec[0]).match(/\d{6,8}-[\dkK]/) || [])[0] });
-prueba("la intranet muestra que los cursos llegaron", /Tu curso está en CorrigeYa/.test(await p.textContent("#inCyEstado")), await p.textContent("#inCyEstado"));
+await p.waitForFunction(() => /Tu curso está en Pruebas/.test((document.getElementById("inCyEstado") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => null);
+let rec = await datosRecibidos(marco());
+prueba("la intranet manda sus cursos solo cuando CorrigeYa avisa que está listo", rec.length === 1 && rec[0].v === 1, rec.length);
+prueba("…con el colegio, el logo, el profe y la lista (sin RUT)", rec[0].colegio.nombre.startsWith("Colegio Ejemplo del Valle") && /^data:image\/png;base64,/.test(rec[0].colegio.logo || "") && rec[0].profesor.nombre === "Jorge Matemática Prueba" && rec[0].cursos[0].curso === "7° básico A" && rec[0].cursos[0].estudiantes.length === 18 && !/\d{6,8}-[\dkK]/.test(JSON.stringify(rec[0])), { colegio: rec[0].colegio && rec[0].colegio.nombre, n: rec[0].cursos && rec[0].cursos.map((c) => c.curso + ":" + c.estudiantes.length) });
+prueba("si todo va bien, la intranet no pone cajas ni títulos propios (el aviso es solo para lectores de pantalla)", (await p.getAttribute("#inCyEstado", "class")) === "in-oculto" && !(await p.$("#intranet .in-vista-cab")));
+prueba("el menú marca «Mis pruebas»", (await p.textContent("#inMenu .is-activo")).includes("Mis pruebas"));
+const caja5 = await p.evaluate(() => { const r = document.getElementById("inCy").getBoundingClientRect(); return { bottom: r.bottom, alto: innerHeight, scroll: document.documentElement.scrollHeight, borde: getComputedStyle(document.getElementById("inCy")).borderTopWidth }; });
+prueba("sin marco: las pruebas ocupan el resto de la pantalla, sin mover la página", caja5.borde === "0px" && Math.abs(caja5.bottom - caja5.alto) <= 1 && caja5.scroll <= caja5.alto + 1, caja5);
 await foto(p, "50-pruebas-corrigeya");
+// El menú lleva a cada parte sin recargar
 await marco().evaluate(() => { window.marca = "sigo aquí"; });
-await p.click("#inMenu a[href='#v=perfil']").catch(async () => { await p.goto(ORIGEN + "/intranet/#v=perfil"); });
-await p.waitForTimeout(400);
-prueba("en otra sección el recuadro se esconde", await p.isHidden("#inCy"));
-await p.goto(ORIGEN + "/intranet/#v=pruebas");
-await p.waitForTimeout(500);
-prueba("al volver, CorrigeYa sigue donde estaba (no se recarga)", (await marco().evaluate(() => window.marca)) === "sigo aquí" && await p.isVisible("#inCy"));
-await p.click("[data-a=cy-actualizar]");
-await p.waitForFunction(() => true);
+await p.click("#inMenu a[href='#v=pruebas-corregir']");
+await p.waitForTimeout(300);
+prueba("«Corregir con la cámara» le pide a CorrigeYa esa parte, sin recargarlo", JSON.stringify(await marco().evaluate(() => window.recibidos.filter((m) => m.tipo === "intranet:ir").map((m) => m.seccion))) === '["corregir"]' && (await marco().evaluate(() => window.marca)) === "sigo aquí");
+// Adentro se cambia de parte: el menú y la dirección lo siguen
+await marco().evaluate(() => window.mandar({ tipo: "corrigeya:seccion", seccion: "cursos" }));
+await p.waitForTimeout(300);
+prueba("si adentro se cambia de parte, el menú y la dirección lo siguen", (await p.evaluate(() => location.hash)) === "#v=pruebas-cursos" && (await p.textContent("#inMenu .is-activo")).includes("Resultados por curso"));
+await p.click("#inMenu a[href='#v=pruebas-cursos']");
+await p.waitForTimeout(200);
+prueba("…y no le vuelve a pedir esa misma parte", (await marco().evaluate(() => window.recibidos.filter((m) => m.tipo === "intranet:ir").length)) === 1);
+// «Actualizar las listas» desde adentro
+await marco().evaluate(() => window.mandar({ tipo: "corrigeya:pedir" }));
 await p.waitForTimeout(700);
-rec = await marco().evaluate(() => window.recibidos);
-prueba("«Traer mis cursos» los vuelve a mandar", rec.length === 2, rec.length);
+prueba("cuando CorrigeYa pide las listas, la intranet las vuelve a mandar", (await datosRecibidos(marco())).length === 2);
+// Letra grande
+await p.click("[data-letra-a='3']");
+await p.waitForTimeout(200);
+prueba("la letra muy grande de la intranet llega a CorrigeYa", JSON.stringify(await marco().evaluate(() => window.recibidos.filter((m) => m.tipo === "intranet:tema").map((m) => m.letra))) === "[2]");
+await p.click("[data-letra-a='1']");
+// Un error de CorrigeYa sí se ve, con «Reintentar»
+await marco().evaluate(() => window.mandar({ tipo: "corrigeya:error", error: "No se pudieron guardar los cursos en este equipo." }));
+await p.waitForTimeout(200);
+prueba("si algo falla, la intranet lo muestra con «Reintentar»", (await p.getAttribute("#inCyEstado", "class")) === "in-cy__error" && (await p.textContent("#inCyEstado")).includes("No se pudieron guardar") && !!(await p.$("#inCyEstado [data-a=cy-actualizar]")));
+await p.click("#inCyEstado [data-a=cy-actualizar]");
+await p.waitForTimeout(700);
+prueba("…«Reintentar» vuelve a mandar los cursos y el aviso se va", (await datosRecibidos(marco())).length === 3 && (await p.getAttribute("#inCyEstado", "class")) === "in-oculto");
 // Un mensaje que no viene del recuadro de CorrigeYa no hace nada
 await p.evaluate(() => window.postMessage({ tipo: "corrigeya:error", error: "inventado" }, "*"));
+await p.evaluate(() => window.postMessage({ tipo: "corrigeya:seccion", seccion: "ayuda" }, "*"));
 await p.waitForTimeout(200);
-prueba("los mensajes que no vienen de CorrigeYa se ignoran", !/inventado/.test(await p.textContent("#inCyEstado")));
+prueba("los mensajes que no vienen de CorrigeYa se ignoran", !/inventado/.test(await p.textContent("#inCyEstado")) && (await p.evaluate(() => location.hash)) === "#v=pruebas-cursos");
 const ancho5 = await p.evaluate(() => document.documentElement.scrollWidth);
-prueba("sin barra horizontal con CorrigeYa abierto", ancho5 <= 1282, ancho5);
+prueba("sin barra horizontal con las pruebas abiertas", ancho5 <= 1282, ancho5);
+await p.click("#inMenu a[href='#v=perfil']").catch(async () => { await p.goto(ORIGEN + "/intranet/#v=perfil"); });
+await p.waitForTimeout(400);
+prueba("en otra parte de la intranet las pruebas se esconden", await p.isHidden("#inCy"));
+await p.goto(ORIGEN + "/intranet/#v=pruebas-ayuda");
+await p.waitForTimeout(500);
+prueba("al volver, CorrigeYa sigue donde estaba (no se recarga) y va a la parte pedida", (await marco().evaluate(() => window.marca)) === "sigo aquí" && await p.isVisible("#inCy") && (await marco().evaluate(() => window.recibidos.filter((m) => m.tipo === "intranet:ir").map((m) => m.seccion).pop())) === "ayuda");
 await p.goto(ORIGEN + "/intranet/#v=perfil");
 await p.waitForTimeout(300);
 await p.click("[data-a=salir]");
 await p.waitForTimeout(500);
-prueba("al cerrar sesión el recuadro de CorrigeYa se quita", (await p.$("#inCy iframe")) === null);
+prueba("al cerrar sesión las pruebas del profe se quitan", (await p.$("#inCy iframe")) === null);
 await ctx.close();
 // Celular
 ctx = await contexto({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -370,16 +399,16 @@ await p.click("#inEntrar button[type=submit]");
 await p.waitForTimeout(1200);
 const despues6 = await p.$("text=Ahora no");
 if (despues6) { await despues6.click(); await p.waitForTimeout(300); }
-await p.goto(ORIGEN + "/intranet/#v=pruebas");
+await p.goto(ORIGEN + "/intranet/#v=pruebas-corregir");
 await p.waitForSelector("#inCy iframe");
 await p.waitForTimeout(600);
+prueba("en el celular abre directo en la parte pedida", new URL(await p.getAttribute("#inCy iframe", "src")).hash === "#corregir");
 await foto(p, "51-celular-pruebas");
 const ancho6 = await p.evaluate(() => document.documentElement.scrollWidth);
-prueba("en el celular, CorrigeYa cabe sin barra horizontal", ancho6 <= 392, ancho6);
-const alto = await p.evaluate(() => document.getElementById("inCy").getBoundingClientRect().height);
-prueba("en el celular el recuadro es alto (casi toda la pantalla)", alto >= 480, alto);
+prueba("en el celular, las pruebas caben sin barra horizontal", ancho6 <= 392, ancho6);
+const cel6 = await p.evaluate(() => { const r = document.getElementById("inCy").getBoundingClientRect(), b = document.querySelector(".barra").getBoundingClientRect(); return { top: r.top, barra: b.bottom, bottom: r.bottom, ancho: r.width }; });
+prueba("en el celular llenan la pantalla bajo la barra, de borde a borde", Math.abs(cel6.top - cel6.barra) <= 2 && Math.abs(cel6.bottom - 844) <= 1 && cel6.ancho >= 389, cel6);
 await ctx.close();
-
 await navegador.close();
 prueba("sin errores de JavaScript en la página", errores.length === 0, errores.slice(0, 6));
 resumen();

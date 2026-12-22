@@ -1312,21 +1312,19 @@ a.in-curso { text-decoration: none; color: inherit; }
 .in-borr__lista li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem 1rem; padding: .55rem 0 0; margin-top: .55rem; border-top: 1px solid #fedf89; }
 .in-borr__lista li:first-child { margin-top: 0; }
 
-/* ---------- Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet) ---------- */
-.in-cy__barra { display: flex; align-items: center; justify-content: space-between; gap: .6rem 1rem; flex-wrap: wrap; margin: .2rem 0 .7rem; }
-.in-cy__estado { margin: 0; font-size: .95rem; color: var(--suave); }
-.in-cy__estado--error { color: #b42318; font-weight: 600; }
-.in-cy__nota { margin: 0 0 .8rem; font-size: .88rem; }
-.in-cy { position: relative; border: 1px solid var(--linea); border-radius: 14px; overflow: hidden; background: #fff; height: max(560px, calc(100vh - 15rem)); height: max(560px, calc(100dvh - 15rem)); }
+/* ---------- Pruebas y hojas de respuestas (CorrigeYa dentro de la intranet, en modo nativo) ----------
+   Sin marco ni borde: CorrigeYa trae el mismo fondo, colores, letra y títulos de la intranet y ocupa lo que queda de la
+   pantalla (el alto exacto lo pone altoCY() en intranet.js). */
+body.en-pruebas .contenido.in-contenido { max-width: 1280px; padding-bottom: 0; }
+body.en-pruebas .vista { gap: 0; }
+.in-cy { position: relative; border: 0; background: transparent; height: max(520px, calc(100vh - 6rem)); height: max(520px, calc(100dvh - 6rem)); }
 .in-cy[hidden] { display: none; }
-.in-cy iframe { display: block; width: 100%; height: 100%; border: 0; }
-.in-cy:fullscreen { border-radius: 0; height: 100vh !important; }
+.in-cy iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: light; }
+.in-cy:fullscreen { height: 100vh !important; background: var(--fondo); }
+.in-cy__error { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; margin: 0 0 1rem; padding: .8rem 1rem;
+  border: 1px solid #fecdca; border-radius: 12px; background: #fef3f2; color: #912018; font-weight: 600; }
 @media (max-width: 700px) {
-  .in-cy { border-radius: 10px; height: calc(100vh - 9rem); height: calc(100dvh - 9rem); min-height: 480px; }
-  /* En el celular, CorrigeYa tiene que verse sin bajar: título corto, sin la explicación larga, botones en una fila */
-  .in-pruebas .in-vista-cab .in-ayuda, .in-pruebas .in-cy__nota, .in-pruebas .in-vista-ico { display: none; }
-  .in-pruebas .in-h1 { font-size: 1.3rem; }
-  .in-pruebas .in-cy__barra { margin: .5rem 0 .6rem; }
-  .in-pruebas .in-cy__estado { font-size: .9rem; }
-  .in-pruebas .in-fila-botones { gap: .5rem; }
+  /* En el celular, las pruebas llegan de borde a borde (su barra de abajo también); el margen lo pone CorrigeYa */
+  body.en-pruebas .contenido.in-contenido { padding: 0; }
+  body.en-pruebas .in-cy__error { margin: .75rem .75rem .5rem; }
 }

@@ -84,84 +84,120 @@ async function entrarIntranet(p, correo) {
   const despues = await p.$("text=Ahora no");
   if (despues) { await despues.click(); await p.waitForTimeout(300); }
 }
-async function abrirPruebas(p) {
-  await p.goto(ORIGEN + "/intranet/#v=pruebas");
+async function abrirPruebas(p, vista = "pruebas") {
+  await p.goto(ORIGEN + "/intranet/#v=" + vista);
   await p.waitForSelector("#inCy iframe");
   for (let i = 0; i < 100 && !(marco(p)); i++) await p.waitForTimeout(100);
   const f = marco(p);
   await f.waitForFunction(() => window.LectorPro && window.LectorPro.book, null, { timeout: 15000 });
   return f;
 }
-let bienvenidas = 0;
-async function conectarSiPregunta(f, esperar = true) {
-  // Un profe nuevo ve primero la bienvenida de CorrigeYa: «Seguir sin cuenta»
-  const saltar = f.locator("#proWelcome[open] [data-welcome=saltar]");
-  try { await saltar.waitFor({ state: "visible", timeout: esperar ? 4000 : 1500 }); bienvenidas++; await saltar.click(); } catch (e) { /* sin bienvenida */ }
-  const b = f.getByRole("button", { name: "Conectar", exact: true });
-  try { await b.waitFor({ state: "visible", timeout: esperar ? 8000 : 2500 }); } catch (e) { return false; }
-  await b.click();
-  return true;
-}
+const esperarCursos = (f, n) => f.waitForFunction((k) => window.LectorPro.book.courses.filter((c) => c.intranet).length >= k, n, { timeout: 10000 }).catch(() => null);
 const cursosCY = (f) => f.evaluate(() => window.LectorPro.book.courses.filter((c) => !c.archived).map((c) => ({ name: c.name, subject: c.subject, year: c.year, n: c.students.filter((s) => !s.retired).length, pie: c.students.filter((s) => s.pie || s.exigencia).map((s) => s.name), intranet: c.intranet, ruts: c.students.filter((s) => s.rut).length })));
+const visible = (f, sel) => f.evaluate((x) => { const e = document.querySelector(x); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; }, sel);
+const ventanasAbiertas = (f) => f.evaluate(() => [...document.querySelectorAll("dialog[open]")].map((d) => d.id));
+const tituloCY = (f) => f.evaluate(() => (document.querySelector("#cyNatCab h1") || {}).textContent || "");
+const menuActivo = (p) => p.evaluate(() => (document.querySelector("#inMenu .in-menu__item.is-activo .in-menu__t") || {}).textContent || "");
 
 // ===== 1. Profe de Matemática en el computador =====
-console.log("1. El profe de Matemática abre «Pruebas y hojas de respuestas»");
+console.log("1. El profe de Matemática abre «Pruebas» desde el menú");
 let ctx = await contexto({ viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 });
 let p = await ctx.newPage(); vigilar(p, "mate");
 await entrarIntranet(p, "mate@colegio-ejemplo.test");
-let f = await abrirPruebas(p);
-const perfilMate = new URL(f.url()).searchParams.get("perfil");
-prueba("CorrigeYa de verdad carga dentro de la intranet (modo intranet)", (await f.evaluate(() => document.documentElement.dataset.intranet)) === "1" && (await f.evaluate(() => document.documentElement.dataset.perfil)) === perfilMate.slice(0, 6));
-prueba("la primera vez pregunta si conecta la intranet", await conectarSiPregunta(f));
-await p.waitForFunction(() => /CorrigeYa, con la lista/.test(document.getElementById("inCyEstado").textContent), null, { timeout: 8000 }).catch(() => null);
-prueba("la intranet confirma que el curso llegó", /Tu curso está en CorrigeYa/.test(await p.textContent("#inCyEstado")), await p.textContent("#inCyEstado"));
+const menu = await p.textContent("#inMenu");
+prueba("el menú «Pruebas» trae sus partes como cualquier otra de la intranet", ["Mis pruebas", "Crear prueba", "Corregir con la cámara", "Resultados por curso", "Ayuda de pruebas"].every((t) => menu.includes(t)));
+await p.click("#inMenu a[href='#v=pruebas']");
+await p.waitForSelector("#inCy iframe");
+for (let i = 0; i < 100 && !marco(p); i++) await p.waitForTimeout(100);
+let f = marco(p);
+await f.waitForFunction(() => window.LectorPro && window.LectorPro.book, null, { timeout: 15000 });
+const u = new URL(f.url());
+const perfilMate = u.searchParams.get("perfil");
+prueba("se abre en modo nativo, con el color del colegio y la letra de la intranet", u.searchParams.get("nativa") === "1" && u.searchParams.get("color") === "#2d6a4f" && u.searchParams.get("letra") === "0" && u.hash === "#inicio", u.search + u.hash);
+prueba("CorrigeYa de verdad carga en modo nativo (con el perfil del profe)", (await f.evaluate(() => document.documentElement.dataset.nativa + document.documentElement.dataset.intranet)) === "11" && (await f.evaluate(() => document.documentElement.dataset.perfil)) === perfilMate.slice(0, 6));
+await esperarCursos(f, 1);
+await p.waitForTimeout(500);
+prueba("no se abre ninguna ventana de CorrigeYa (ni «Conectar» ni bienvenida)", (await ventanasAbiertas(f)).length === 0, await ventanasAbiertas(f));
 let cs = await cursosCY(f);
-prueba("en CorrigeYa queda «7° básico A · Matemática» con sus 18 estudiantes", cs.length === 1 && cs[0].name === "7° básico A" && cs[0].subject === "Matemática" && cs[0].n === 18 && cs[0].intranet && cs[0].intranet.o === ORIGEN, cs);
+prueba("los cursos llegan solos: «7° básico A · Matemática» con sus 18 estudiantes", cs.length === 1 && cs[0].name === "7° básico A" && cs[0].subject === "Matemática" && cs[0].n === 18 && cs[0].intranet && cs[0].intranet.o === ORIGEN, cs);
 prueba("…con el estudiante PIE marcado y sin ningún RUT", cs[0].pie.length === 1 && cs[0].pie[0] === PIE_NOMBRE && cs[0].ruts === 0, cs[0].pie);
+prueba("la intranet no muestra cajas ni avisos propios cuando todo va bien", (await p.getAttribute("#inCyEstado", "class")) === "in-oculto" && /Tu curso está en Pruebas/.test(await p.textContent("#inCyEstado")), await p.textContent("#inCyEstado"));
+// Se ve como la intranet
+const piel = await f.evaluate(() => { const cs = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return { primary: cs.getPropertyValue("--primary").trim(), fondo: b.backgroundColor, fuente: b.fontFamily }; });
+prueba("con los colores del colegio, el fondo y la letra (Inter) de la intranet", piel.primary === "#2d6a4f" && piel.fondo === "rgb(244, 245, 247)" && /Inter/.test(piel.fuente), piel);
+prueba("sin la marca, las pestañas ni el tutorial de CorrigeYa en el computador", !(await visible(f, ".app-header .brand")) && !(await visible(f, ".tabs")) && !(await visible(f, "#btnTutorial")));
+prueba("sin «Simple/Avanzado», agenda, «Mi colegio» ni el diseño Panel (eso ya está en la intranet)", !(await visible(f, "#proModeSwitch")) && !(await visible(f, "#agHome")) && (await f.evaluate(() => !document.documentElement.dataset.diseno && document.documentElement.dataset.modo !== "simple")));
+prueba("título como los de la intranet: «Mis pruebas»", (await tituloCY(f)) === "Mis pruebas" && (await visible(f, "#cyNatCab .cy-nat-ico")), await tituloCY(f));
+prueba("el menú de la intranet marca «Mis pruebas»", (await menuActivo(p)) === "Mis pruebas", await menuActivo(p));
+const ventanaCY = await f.evaluate(() => (window.__marca = Math.random()));
+await foto(p, "60-pruebas-inicio");
+// El menú lleva a cada parte sin recargar
+await p.click("#inMenu a[href='#v=pruebas-corregir']");
+await f.waitForFunction(() => document.documentElement.dataset.tab === "corregir", null, { timeout: 5000 }).catch(() => null);
+prueba("«Corregir con la cámara» del menú abre esa parte, sin recargar", (await tituloCY(f)) === "Corregir con la cámara" && (await f.evaluate(() => window.__marca)) === ventanaCY && (await menuActivo(p)) === "Corregir con la cámara", await tituloCY(f));
+await foto(p, "61-pruebas-corregir");
+await p.click("#inMenu a[href='#v=pruebas-cursos']");
+await f.waitForFunction(() => document.documentElement.dataset.tab === "cursos", null, { timeout: 5000 }).catch(() => null);
+await p.waitForTimeout(500);
+prueba("«Resultados por curso» abre los cursos con el aviso de la intranet", (await tituloCY(f)) === "Resultados por curso" && !!(await f.$("#intranetNota")) && !(await visible(f, "#coleCard")));
+await foto(p, "62-pruebas-resultados");
+// Adentro se cambia de parte: el menú y la dirección lo siguen
+await f.evaluate(() => window.LectorApp.showTab("hoja"));
+await p.waitForFunction(() => location.hash === "#v=pruebas-crear", null, { timeout: 5000 }).catch(() => null);
+prueba("si adentro se pasa a «Imprimir hoja», el menú marca «Crear prueba»", (await p.evaluate(() => location.hash)) === "#v=pruebas-crear" && (await menuActivo(p)) === "Crear prueba" && (await tituloCY(f)) === "Crear prueba");
+await p.click("#inMenu a[href='#v=pruebas-crear']");
+await p.waitForTimeout(400);
+prueba("…y tocar «Crear prueba» ahí no lo devuelve al paso 1", (await f.evaluate(() => document.documentElement.dataset.tab)) === "hoja");
+// «Actualizar las listas» adentro le pide los cursos a la intranet
+await p.click("#inMenu a[href='#v=pruebas-cursos']");
+await f.waitForFunction(() => document.documentElement.dataset.tab === "cursos", null, { timeout: 5000 }).catch(() => null);
+await f.evaluate(() => { window.__datos = 0; addEventListener("message", (e) => { if (e.data && e.data.tipo === "intranet:datos") window.__datos++; }); });
+await f.click("[data-intranet-pedir]");
+await f.waitForFunction(() => window.__datos > 0, null, { timeout: 5000 }).catch(() => null);
+prueba("«Actualizar las listas» trae de nuevo los cursos de la intranet", (await f.evaluate(() => window.__datos)) === 1);
+// Letra grande en la intranet → también en las pruebas
+await p.click("[data-letra-a='2']");
+await f.waitForFunction(() => document.documentElement.dataset.letra === "1", null, { timeout: 3000 }).catch(() => null);
+prueba("la letra grande de la intranet también agranda las pruebas", (await f.evaluate(() => document.documentElement.dataset.letra)) === "1" && (await f.evaluate(() => getComputedStyle(document.body).fontSize)) === "19px");
+await p.click("[data-letra-a='1']");
+await f.waitForFunction(() => !document.documentElement.dataset.letra, null, { timeout: 3000 }).catch(() => null);
+prueba("…y vuelve a la normal", !(await f.evaluate(() => document.documentElement.dataset.letra)));
 const almac = await f.evaluate(() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); o[k] = localStorage.getItem.call(localStorage, k); } return o; });
 const claves = Object.keys(almac);
 prueba("todo lo de CorrigeYa queda con el prefijo del profe", claves.length > 0 && claves.every((k) => k.startsWith("perfil-" + perfilMate + ":")), claves.slice(0, 8));
 prueba("en el almacenamiento de CorrigeYa no hay RUT", !/\b\d{7,8}-[\dkK]\b/.test(JSON.stringify(almac)));
 const memb = await f.evaluate(() => JSON.parse(localStorage.getItem("lectorHojasPro.membrete") || "{}"));
 prueba("el membrete queda con el colegio, el logo y el profe", memb.school === "Colegio Ejemplo del Valle" && /^data:image\/png;base64,/.test(memb.logo || "") && memb.teacher === "Jorge Matemática Prueba", { school: memb.school, teacher: memb.teacher, logo: (memb.logo || "").slice(0, 25) });
-prueba("…y el formulario de la prueba abierta también", (await f.evaluate(() => { const s = window.LectorApp && window.LectorApp.state; const e = s && (s.exam || s.prueba || {}); return JSON.stringify(e); })).includes("Colegio Ejemplo del Valle") || (await f.evaluate(() => [...document.querySelectorAll("input")].some((i) => i.value === "Colegio Ejemplo del Valle"))));
 prueba("no aparece el aviso de mudanza desde la dirección antigua", (await f.$("#webMudanza")) === null);
 prueba("dentro del recuadro no se ofrece elegir carpeta (el navegador no lo permite)", await f.evaluate(() => typeof window.showDirectoryPicker !== "function" && (!document.getElementById("btnExportFolder") || document.getElementById("btnExportFolder").hidden)));
-await f.evaluate(() => document.querySelector('[data-tab="cursos"]') && document.querySelector('[data-tab="cursos"]').click());
-await p.waitForTimeout(600);
-prueba("en «Cursos» se ve el aviso de la intranet", !!(await f.$("#intranetNota")), await f.evaluate(() => (document.getElementById("intranetNota") || {}).textContent));
-await foto(p, "60-corrigeya-cursos");
-// Enlaces a otras páginas: pestaña nueva
 const enlace = await f.evaluate(() => { const a = document.querySelector('a[href="https://corrigeya.cl/privacidad"]'); if (!a) return null; const ev = new MouseEvent("click", { bubbles: true, cancelable: true }); let t; a.addEventListener("click", (e) => { t = a.target; e.preventDefault(); }, { once: true }); a.dispatchEvent(ev); return t; });
-prueba("los enlaces a otras páginas se abren en otra pestaña (no reemplazan CorrigeYa)", enlace === "_blank", enlace);
-
+prueba("los enlaces a otras páginas se abren en otra pestaña", enlace === "_blank", enlace);
+const caja = await p.evaluate(() => { const r = document.getElementById("inCy").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, alto: innerHeight, scroll: document.documentElement.scrollHeight }; });
+prueba("las pruebas ocupan lo que queda de la pantalla, sin mover la página", caja.bottom <= caja.alto + 1 && caja.bottom >= caja.alto - 2 && caja.scroll <= caja.alto + 1, caja);
 // Editor de fórmulas con su teclado en pantalla
-await f.evaluate(() => document.querySelector('[data-tab="evaluacion"]').click());
+await p.click("#inMenu a[href='#v=pruebas-crear']");
+await f.evaluate(() => window.LectorApp.showTab("evaluacion"));
 await p.waitForTimeout(400);
 await f.evaluate(() => document.getElementById("docMathInsert").click());
 await f.waitForSelector("#mathFieldHost math-field", { timeout: 15000 });
 await f.click("#mathKeyboardToggle");
 await p.waitForTimeout(900);
-const kb = await f.evaluate(() => { const k = window.mathVirtualKeyboard; const host = document.getElementById("mathKeyboardHost"); return { visible: !!(k && k.visible), proxy: k && k.constructor && k.constructor.name, altoHost: host ? host.getBoundingClientRect().height : 0, enHost: !!(host && host.querySelector(".ML__keyboard, .ML__virtual-keyboard, [class*=keyboard]")) }; });
-prueba("el teclado de fórmulas aparece dentro de CorrigeYa", kb.visible && kb.altoHost > 100, kb);
-await foto(p, "61-corrigeya-formulas");
-const caja = await p.evaluate(() => { const r = document.getElementById("inCy").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, alto: innerHeight }; });
-prueba("el recuadro de CorrigeYa cabe justo en la pantalla (sin cortar sus ventanas)", caja.bottom <= caja.alto && caja.bottom >= caja.alto - 40, caja);
-// Tocar una tecla del teclado en pantalla escribe en la fórmula
+const kb = await f.evaluate(() => { const k = window.mathVirtualKeyboard; const host = document.getElementById("mathKeyboardHost"); return { visible: !!(k && k.visible), altoHost: host ? host.getBoundingClientRect().height : 0 }; });
+prueba("el teclado de fórmulas aparece dentro de las pruebas", kb.visible && kb.altoHost > 100, kb);
 const siete = f.locator('#mathKeyboardHost >> text="7" >> visible=true').first();
 let escrito = null;
 if (await siete.count()) { await siete.click(); await p.waitForTimeout(300); escrito = await f.evaluate(() => document.querySelector("#mathFieldHost math-field").value); }
 prueba("tocar «7» en el teclado lo escribe en la fórmula", escrito === "7", escrito);
+await foto(p, "63-pruebas-formulas");
 await f.evaluate(() => { const d = document.getElementById("mathDialog"); if (d.open) d.close(); if (window.mathVirtualKeyboard) window.mathVirtualKeyboard.hide(); });
 
-// El profe deja algo suyo: una prueba con título
-await f.evaluate(() => { const L = window.LectorPro; const c = L.book.courses[0]; c.students[0].name = c.students[0].name; });
 await f.evaluate(() => localStorage.setItem("lectorHojasPro.marcaMate", "solo-del-profe-de-mate"));
 await p.goto(ORIGEN + "/intranet/#v=perfil");
 await p.waitForTimeout(300);
+prueba("en otra parte de la intranet las pruebas se esconden (sin recargarse)", await p.isHidden("#inCy") && (await f.evaluate(() => window.__marca)) === ventanaCY);
 await p.click("[data-a=salir]");
 await p.waitForTimeout(600);
-prueba("al cerrar sesión se quita CorrigeYa", (await p.$("#inCy iframe")) === null);
+prueba("al cerrar sesión se quitan las pruebas del profe", (await p.$("#inCy iframe")) === null);
 
 // ===== 2. Otra profe en el MISMO navegador =====
 console.log("2. La profesora jefa entra en el mismo computador");
@@ -169,8 +205,7 @@ await entrarIntranet(p, "jefa7@colegio-ejemplo.test");
 f = await abrirPruebas(p);
 const perfilJefa = new URL(f.url()).searchParams.get("perfil");
 prueba("tiene otro perfil", perfilJefa && perfilJefa !== perfilMate);
-prueba("a ella también le pregunta (su CorrigeYa es otro)", await conectarSiPregunta(f));
-await p.waitForFunction(() => /CorrigeYa, con la lista/.test(document.getElementById("inCyEstado").textContent), null, { timeout: 8000 }).catch(() => null);
+await esperarCursos(f, 2);
 cs = await cursosCY(f);
 prueba("ve sus 2 cursos de Lenguaje y no el de Matemática", JSON.stringify(cs.map((c) => [c.name, c.subject, c.n])) === JSON.stringify([["7° básico A", "Lenguaje y Comunicación", 18], ["8° básico A", "Lenguaje y Comunicación", 6]]), cs.map((c) => [c.name, c.subject, c.n]));
 prueba("no ve nada de lo que dejó el profe de Matemática", (await f.evaluate(() => localStorage.getItem("lectorHojasPro.marcaMate"))) === null);
@@ -181,14 +216,13 @@ await p.waitForTimeout(300);
 await p.click("[data-a=salir]");
 await p.waitForTimeout(600);
 
-// ===== 3. Vuelve el profe de Matemática =====
+// ===== 3. Vuelve el profe de Matemática, directo a «Corregir» =====
 console.log("3. Vuelve el profe de Matemática");
 await entrarIntranet(p, "mate@colegio-ejemplo.test");
-f = await abrirPruebas(p);
-prueba("ya no le pregunta (la intranet quedó conectada)", !(await conectarSiPregunta(f, false)));
-await p.waitForFunction(() => /CorrigeYa, con la lista/.test(document.getElementById("inCyEstado").textContent), null, { timeout: 8000 }).catch(() => null);
+f = await abrirPruebas(p, "pruebas-corregir");
+await esperarCursos(f, 1);
 cs = await cursosCY(f);
-prueba("encuentra lo suyo tal cual (y un solo curso, sin duplicar)", (await f.evaluate(() => localStorage.getItem("lectorHojasPro.marcaMate"))) === "solo-del-profe-de-mate" && cs.length === 1, cs.length);
+prueba("abre directo en «Corregir» y encuentra lo suyo tal cual (un solo curso)", (await f.evaluate(() => document.documentElement.dataset.tab)) === "corregir" && (await f.evaluate(() => localStorage.getItem("lectorHojasPro.marcaMate"))) === "solo-del-profe-de-mate" && cs.length === 1, cs.length);
 await ctx.close();
 
 // ===== 4. Celular =====
@@ -197,16 +231,21 @@ ctx = await contexto({ viewport: { width: 390, height: 844 }, deviceScaleFactor:
 p = await ctx.newPage(); vigilar(p, "celular");
 await entrarIntranet(p, "mate@colegio-ejemplo.test");
 f = await abrirPruebas(p);
-await conectarSiPregunta(f);
-await p.waitForTimeout(1200);
-await foto(p, "62-celular-corrigeya");
+await esperarCursos(f, 1);
+await p.waitForTimeout(800);
+await foto(p, "64-celular-pruebas");
 const anchoF = await f.evaluate(() => document.documentElement.scrollWidth);
 const anchoP = await p.evaluate(() => document.documentElement.scrollWidth);
 prueba("en el celular nada se sale de la pantalla", anchoP <= 392 && anchoF <= (await f.evaluate(() => innerWidth)) + 1, { anchoP, anchoF });
-const arriba = await p.evaluate(() => document.getElementById("inCy").getBoundingClientRect().top);
-prueba("en el celular la página baja sola hasta CorrigeYa, que ocupa la pantalla", arriba >= 50 && arriba < 110 && (await p.evaluate(() => document.getElementById("inCy").getBoundingClientRect().bottom)) <= 844, arriba);
-// Teclado en celular: al tocar la fórmula aparece solo
-await f.evaluate(() => document.querySelector('[data-tab="evaluacion"]').click());
+const cel = await p.evaluate(() => { const r = document.getElementById("inCy").getBoundingClientRect(), b = document.querySelector(".barra").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, barra: b.bottom, ancho: r.width, scroll: document.documentElement.scrollHeight }; });
+prueba("en el celular las pruebas llenan la pantalla bajo la barra, de borde a borde", Math.abs(cel.top - cel.barra) <= 2 && cel.bottom >= 842 && cel.bottom <= 845 && cel.ancho >= 389 && cel.scroll <= 845, cel);
+const pestanas = await f.evaluate(() => [...document.querySelectorAll(".tabs button")].filter((b) => b.offsetWidth > 0).map((b) => (b.querySelector(".tab-t") || b).textContent.trim()).join("|"));
+prueba("en el celular quedan las pestañas de abajo (Inicio, Prueba, Corregir, Cursos, Ayuda)", (await visible(f, ".tabs")) && pestanas === "Inicio|Prueba|Corregir|Cursos|Ayuda", pestanas);
+await f.evaluate(() => document.querySelector('.tabs [data-tab="corregir"]').click());
+await p.waitForFunction(() => location.hash === "#v=pruebas-corregir", null, { timeout: 5000 }).catch(() => null);
+prueba("…y tocar «Corregir» abajo marca esa parte en el menú de la intranet", (await p.evaluate(() => location.hash)) === "#v=pruebas-corregir");
+await foto(p, "65-celular-corregir");
+await f.evaluate(() => window.LectorApp.showTab("evaluacion"));
 await p.waitForTimeout(400);
 await f.evaluate(() => document.getElementById("docMathInsert").click());
 await f.waitForSelector("#mathFieldHost math-field", { timeout: 15000 });
@@ -219,7 +258,7 @@ const caja7 = (await tecla7.count()) ? await tecla7.boundingBox() : null;
 prueba("…completo: sus teclas se ven en la pantalla", !!caja7 && caja7.y + caja7.height <= 844, caja7);
 if (caja7) { await tecla7.tap(); await p.waitForTimeout(300); }
 prueba("…y tocar «7» lo escribe", (await f.evaluate(() => document.querySelector("#mathFieldHost math-field").value)) === "7");
-await foto(p, "63-celular-corrigeya-formula");
+await foto(p, "66-celular-formula");
 await ctx.close();
 
 await navegador.close();
