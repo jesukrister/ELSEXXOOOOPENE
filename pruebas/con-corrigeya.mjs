@@ -191,6 +191,36 @@ prueba("tocar «7» en el teclado lo escribe en la fórmula", escrito === "7", e
 await foto(p, "63-pruebas-formulas");
 await f.evaluate(() => { const d = document.getElementById("mathDialog"); if (d.open) d.close(); if (window.mathVirtualKeyboard) window.mathVirtualKeyboard.hide(); });
 
+// 🧹 Limpiar y 💾 Respaldo, con una corrección vieja y sus fotos
+await p.click("#inMenu a[href='#v=pruebas-cursos']");
+await f.waitForFunction(() => document.documentElement.dataset.tab === "cursos", null, { timeout: 5000 }).catch(() => null);
+await f.evaluate(async () => {
+  const A = window.LectorApp, cv = document.createElement("canvas"); cv.width = 1200; cv.height = 1550;
+  const sheet = await A.canvasToBlob(cv, "image/jpeg", 0.88), rs = [1, 2].map((i) => ({ id: "vieja-" + i, answers: [{ marked: [0], uncertain: false }] }));
+  for (const r of rs) await A.imageStore.put(r.id, { sheet, photo: sheet, scale: 1, overlay: null });
+  const ahora = Date.now; Date.now = () => ahora() - 100 * 864e5; const q = A.archiveResults(rs, "prueba"); Date.now = ahora; await q;
+});
+const estadoCY = () => f.evaluate(async () => ({ corr: (await window.LectorApp.listArchive()).length, fotos: (await window.LectorApp.imageStore.keys()).length, cursos: window.LectorPro.book.courses.length }));
+await f.click("#proCleanOpen");
+await f.waitForFunction(() => !document.getElementById("pcl-correcciones").disabled, null, { timeout: 5000 }).catch(() => null);
+await f.check("#pcl-fotos"); await f.check("#pcl-correcciones");
+await foto(p, "67-pruebas-limpiar");
+const baja = p.waitForEvent("download", { timeout: 15000 }).catch(() => null);
+await f.click("#proCleanGo");
+const zipCY = await baja, rutaZip = zipCY && await zipCY.path();
+prueba("«Limpiar» descarga primero un respaldo", !!rutaZip && /\.zip$/.test(zipCY.suggestedFilename()), zipCY && zipCY.suggestedFilename());
+await f.click("#proConfirmOk");
+await f.waitForFunction(() => !document.getElementById("proCleanDialog").open, null, { timeout: 8000 }).catch(() => null);
+let eCY = await estadoCY();
+prueba("«Limpiar» borra la corrección vieja y sus fotos, y deja el curso de la intranet", eCY.corr === 0 && eCY.fotos === 0 && eCY.cursos === 1, eCY);
+await f.setInputFiles("#proBackupInput", { name: "respaldo.zip", mimeType: "application/zip", buffer: fs.readFileSync(rutaZip) });
+await f.waitForSelector("#proConfirmDialog[open]");
+await f.uncheck("#rsExam").catch(() => null);
+await f.click("#proConfirmOk");
+await f.waitForFunction(async () => (await window.LectorApp.listArchive()).length === 1, null, { timeout: 8000 }).catch(() => null);
+eCY = await estadoCY();
+prueba("«Restaurar un respaldo» trae de vuelta la corrección con sus fotos, sin repetir el curso", eCY.corr === 1 && eCY.fotos === 2 && eCY.cursos === 1, eCY);
+
 await f.evaluate(() => localStorage.setItem("lectorHojasPro.marcaMate", "solo-del-profe-de-mate"));
 await p.goto(ORIGEN + "/intranet/#v=perfil");
 await p.waitForTimeout(300);
