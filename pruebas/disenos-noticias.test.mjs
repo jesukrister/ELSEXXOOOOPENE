@@ -1,7 +1,8 @@
 // Prueba en el navegador de los diez diseños de las noticias, sin servidor ni base: cada uno en los cuatro tamaños, con textos
 // cortos, normales y al máximo de letras, con un nombre de colegio corto y uno larguísimo, sin logo y sin foto. Mira que nada
 // se salga de la hoja, que ningún texto quede encima de otro ni toque la línea de abajo, que lo normal no se corte, que cuando
-// algo no cabe se avise y que el texto siempre se lea sobre el color del colegio.   node pruebas/disenos-noticias.test.mjs
+// algo no cabe se avise y que el texto siempre se lea sobre el color del colegio. Deja la lámina con los diez en capturas/.
+// node pruebas/disenos-noticias.test.mjs
 import { createRequire } from "node:module";
 import http from "node:http";
 import fs from "node:fs";
@@ -9,14 +10,14 @@ import path from "node:path";
 const { chromium } = createRequire(import.meta.url)("playwright");
 let bien = 0, mal = 0;
 const prueba = (n, ok, d) => { if (ok) { bien++; console.log("  ✓ " + n); } else { mal++; console.log("  ✗ " + n + (d !== undefined ? "  → " + JSON.stringify(d).slice(0, 900) : "")); } };
-const PUBLICO = new URL("../publico/", import.meta.url).pathname, TIPOS = { ".js": "text/javascript", ".woff2": "font/woff2" };
+const PUBLICO = new URL("../publico/", import.meta.url).pathname, FOTOS = new URL("./fotos/", import.meta.url).pathname, TIPOS = { ".js": "text/javascript", ".woff2": "font/woff2", ".jpg": "image/jpeg" };
 const sitio = http.createServer((q, r) => {
   const p = decodeURIComponent(q.url.split("?")[0]);
   if (p === "/") { r.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return r.end("<!doctype html><title>Diseños</title><body>"); }
-  fs.readFile(path.join(PUBLICO, path.normalize(p)), (e, b) => { r.writeHead(e ? 404 : 200, { "Content-Type": TIPOS[path.extname(p)] || "application/octet-stream" }); r.end(e ? "" : b); });
+  fs.readFile(p.startsWith("/fotos/") ? path.join(FOTOS, path.basename(p)) : path.join(PUBLICO, path.normalize(p)), (e, b) => { r.writeHead(e ? 404 : 200, { "Content-Type": TIPOS[path.extname(p)] || "application/octet-stream" }); r.end(e ? "" : b); });
 });
 await new Promise((ok) => sitio.listen(0, "127.0.0.1", ok));
-const navegador = await chromium.launch(), p = await navegador.newPage(), errores = []; p.on("pageerror", (e) => errores.push(e.message));
+const navegador = await chromium.launch(), p = await navegador.newPage({ viewport: { width: 1520, height: 900 }, deviceScaleFactor: 2 }), errores = []; p.on("pageerror", (e) => errores.push(e.message));
 await p.goto(`http://127.0.0.1:${sitio.address().port}/`); await p.addScriptTag({ url: "/base/noticias.js" });
 prueba("las dos letras de los diseños cargan desde el propio paquete", await p.evaluate(() => window.NOTICIAS.cargarLetras(true)));
 
@@ -72,6 +73,30 @@ prueba("con todos los campos al máximo solo se corta la galería, que tiene un 
 prueba("si algo no cabe, siempre avisa", !R.calla.length && JSON.stringify(R.avisos) === JSON.stringify([false, true, false, true, true, false]), [R.calla, R.avisos]);
 prueba(`${R.pares} pares de líneas de títulos: las letras de una no tocan las de la otra`, R.pares > 150 && !R.tocan.length, [R.pares, R.tocan]);
 prueba("el texto se lee sobre cualquier color de colegio", !R.colores.length, R.colores);
+
+// La lámina con los diez diseños, con datos inventados y las ilustraciones de pruebas/fotos
+const cortes = await p.evaluate(async () => {
+  const N = window.NOTICIAS, col = await N.colegio({ nombre: "Colegio Ejemplo del Valle", color: "#2d6a4f", logo: "" }), im = {}, z = document.createElement("div"), cortes = [], EJEMPLOS = {
+    foto: { etiqueta: "Ciencias", titulo: "Un filtro de agua hecho en clases ganó la feria comunal", bajada: "Lo construyó el 7° básico A con arena, carbón y botellas recicladas.", foto: "feria" },
+    titular: { etiqueta: "Matrícula 2027", titulo: "La matrícula abre el lunes 4 de enero", bajada: "Se hace en la app, con los datos del año pasado ya puestos. Quienes necesiten ayuda pueden venir a secretaría de 9:00 a 13:00." },
+    dato: { etiqueta: "Asistencia de noviembre", numero: "94 %", titulo: "El mes con más asistencia del año", bajada: "Gracias a las familias por llegar todos los días." },
+    cita: { frase: "Cuando entienden para qué sirve, son ellos los que piden otro ejercicio.", autor: "Elena Ríos", cargo: "Profesora de Matemática", foto: "profesora" },
+    fecha: { titulo: "Primera reunión de apoderados", dia: "2027-03-11", hora: "19:00", lugar: "Gimnasio del colegio" },
+    ficha: { etiqueta: "Salida pedagógica", titulo: "5° básico va al museo", filas: "Cuándo: viernes 23 de abril\nSalida: 08:30, desde la entrada principal\nRegreso: 13:00\nLlevar: colación, agua y jockey\nPermiso: autorizar en la app hasta el miércoles 21" },
+    galeria: { titulo: "Una semana llena de vida", bajada: "Huerto, biblioteca, vóleibol y patio: lo que hicieron los cursos en octubre.", fotos: ["huerto", "biblioteca", "cancha", "patio"] },
+    felicita: { etiqueta: "Felicitaciones", nombre: "Tomás Herrera", titulo: "Primer lugar en la olimpiada regional de matemática", curso: "8° básico B", foto: "estudiante" },
+    aviso: { nivel: "cambio", titulo: "Mañana la salida es a las 12:30", bajada: "Habrá corte de agua en el sector. El almuerzo se entrega igual.", vence: "Vale solo para el martes 18 de mayo" },
+    diario: { cabecera: "El Valle al día", titulo: "El huerto del colegio dio sus primeras lechugas", bajada: "Tres cursos lo riegan por turnos y la primera cosecha se repartió entre las familias.", otras: "La biblioteca abre también en los recreos\nVóleibol femenino pasó a la final comunal\nRobótica suma veinte cupos para marzo", foto: "huerto", hoy: "2026-12-23" },
+  };
+  for (const n of ["feria", "profesora", "huerto", "biblioteca", "cancha", "patio", "estudiante"]) im[n] = await N.cargarImagen(`/fotos/${n}.jpg`);
+  document.head.append(Object.assign(document.createElement("style"), { textContent: "body{margin:0;background:#fff;color:#14171c;font:600 19px Archivo}#z{display:grid;grid-template-columns:repeat(5,1fr);gap:34px 26px;padding:40px}figure{margin:0}canvas{display:block;width:100%;border-radius:6px;box-shadow:0 0 0 1px rgba(16,24,40,.12)}figcaption{padding-top:12px}small{display:block;margin-top:3px;color:#5b6472;font-weight:400;font-size:16px}" })); z.id = "z"; document.body.append(z);
+  for (const id of N.ORDEN) {
+    const d = EJEMPLOS[id], f = document.createElement("figure"), c = document.createElement("canvas"), t = document.createElement("figcaption"); t.append(N.DISENOS[id].nombre, Object.assign(document.createElement("small"), { textContent: N.DISENOS[id].para })); f.append(c, t); z.append(f);
+    if (N.dibujar(c, id, "post", { ...d, foto: im[d.foto], fotos: (d.fotos || []).map((n) => im[n]) }, col, .55)) cortes.push(id);
+  }
+  return cortes;
+});
+prueba("los ejemplos de la lámina caben enteros", !cortes.length, cortes); await p.screenshot({ path: new URL("../capturas/95-noticias-los-diez-disenos.png", import.meta.url).pathname, fullPage: true });
 prueba("sin errores de JavaScript", !errores.length, errores);
 await navegador.close(); sitio.close();
 console.log(`\n${bien} pruebas bien · ${mal} con falla`); process.exit(mal ? 1 : 0);
