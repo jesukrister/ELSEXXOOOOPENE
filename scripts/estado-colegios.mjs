@@ -1,5 +1,5 @@
 // Revisa cómo está cada colegio (lee /estado de cada uno): si responde, su versión, si tiene correo, si la app está
-// encendida, si conectó su Google Drive (para el banco de materiales) y si está suspendido. No necesita claves de Cloudflare.
+// encendida, si conectó su Google Drive (para el banco de materiales y las fotos de las noticias) y si está suspendido. No necesita claves de Cloudflare.
 //   node scripts/estado-colegios.mjs
 // En GitHub Actions escribe la tabla en el resumen del trabajo y termina con error si un colegio activo no responde.
 import fs from "node:fs";
@@ -17,13 +17,14 @@ for (const c of colegios) {
     if (!e.correo) problemas.push("sin correo");
     if (!e.admin) problemas.push("sin cuenta de administración");
     if (e.materiales && !e.drive) problemas.push("banco de materiales encendido, pero sin Google Drive");
-    if (e.drive === "error") problemas.push("el Google Drive del banco de materiales no responde");
+    if (e.drive === "error") problemas.push("el Google Drive del colegio no responde (materiales y fotos de las noticias)");
     if ((c.estado === "suspendido") !== !!e.suspendido) problemas.push(c.estado === "suspendido" ? "la ficha dice suspendido pero está activo" : "está suspendido pero la ficha dice activo");
   }
   filas.push({ c, url, e, problemas });
 }
 const si = (v) => (v ? "sí" : "no");
-// El banco de materiales es opcional: sin Drive no es un problema, salvo que esté encendido (ahí falta un paso)
+// El banco de materiales es opcional: sin Drive no es un problema, salvo que esté encendido (ahí falta un paso). Las noticias
+// sin foto funcionan sin Drive: por eso no se avisa
 const driveTxt = (e) => (e.drive === "error" ? "con problemas" : e.drive ? "conectado" : "sin conectar");
 console.log(`Versión del código: ${version}\n`);
 for (const { c, url, e, problemas } of filas)

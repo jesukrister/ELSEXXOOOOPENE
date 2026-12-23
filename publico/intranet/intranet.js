@@ -76,7 +76,7 @@
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const e = new Error(j.error || (r.status === 404 ? "Esta parte aún no está activa." : "No se pudo conectar con el servidor."));
-      e.salir = !!j.salir; e.apagada = !!j.apagada; e.sinPin = !!j.sinPin;
+      e.salir = !!j.salir; e.apagada = !!j.apagada; e.sinPin = !!j.sinPin; e.datos = j;
       throw e;
     }
     return j;
@@ -148,7 +148,7 @@
     sesion = ""; info = null; cur = null; guardar(SESION, null); guardarCorta(null);
     if (aMano) { guardar(SIN_APP, "1"); guardar(EQUIPO, null); }
     st.ev = null; st.evCambios = false; st.versiones = null; st.importar = null;
-    st = { ...st, paso: "entrar", editApoyo: null, sala: null, elegido: "", cambios: false, msg: null, anot: null, cl: null, fe: null, av: null, ag: null, agBorrar: null, plPre: null, plQuitar: null, oaEdit: null, oaGuardado: "", inf: null, en: null, enForm: null, enEst: null, enVer: null, enBorrar: null, al: null, mat: null, matForm: null, matArchivo: null, matBorrar: "", matPanel: null };
+    st = { ...st, paso: "entrar", editApoyo: null, sala: null, elegido: "", cambios: false, msg: null, anot: null, cl: null, fe: null, av: null, ag: null, agBorrar: null, plPre: null, plQuitar: null, oaEdit: null, oaGuardado: "", inf: null, en: null, enForm: null, enEst: null, enVer: null, enBorrar: null, al: null, mat: null, matForm: null, matArchivo: null, matBorrar: "", matPanel: null, not: null, notError: "" };
     if (st.matSube) st.matSube.abort();
     // La sesión de la app no se toca, pero no se vuelve a usar aquí si ya no sirve
     sesionDeApp = false;
@@ -182,6 +182,10 @@
       if (!confirm("Se está subiendo tu archivo. Si sales de esta página, se cancela. ¿Salir igual?")) { history.replaceState(null, "", hashAntes || location.pathname + location.search); return; }
       st.matSube.abort();
     }
+    if (st.not && st.not.sucia() && !(!r.curso && r.vista === "noticias" && st.not.mismo(r.k, r.m))) {
+      if (!confirm(conBorr() ? "Tienes una noticia sin guardar. Si sales, el texto queda en este equipo y lo puedes recuperar al volver (las fotos nuevas hay que elegirlas otra vez). ¿Salir?" : "Tienes una noticia sin guardar. ¿Salir sin guardarla?")) { history.replaceState(null, "", hashAntes || location.pathname + location.search); return; }
+      instantanea(); st.not.soltar();
+    }
     if (st.ordenando && st.ordenando.cambios && !(st.ordV ? r.vista === "orden" && r.k === st.ordV.curso : cur && r.curso === cur.curso && r.pestana === "notas")) {
       if (!confirm("¿Salir sin guardar el orden de la lista?")) { history.replaceState(null, "", hashAntes || location.pathname + location.search); return; }
       st.ordenando = null;
@@ -190,7 +194,7 @@
     st.msg = null;
     mostrar();
   });
-  window.addEventListener("beforeunload", (e) => { if (st.cambios || st.evCambios || st.matSube) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", (e) => { if (st.cambios || st.evCambios || st.matSube || (st.not && st.not.sucia())) { e.preventDefault(); e.returnValue = ""; } });
 
   async function mostrar() {
     if (st.paso !== "listo") return pintar();
@@ -226,6 +230,7 @@
     if (!r.curso && r.vista === "extensiones" && info && info.extensiones && !PANEL) await cargarExtensiones();
     if (!r.curso && r.vista === "materiales" && info && info.materiales && !PANEL) { pintar(); await cargarMat(); }
     if (!r.curso && r.vista === "materiales-panel" && st.matPanel) st.matPanel.refrescar();
+    if (!r.curso && r.vista === "noticias" && info && info.noticias && !PANEL) { if (!st.not) pintar(); await traerNoticias(); if (st.paso !== "listo" || ruta().vista !== "noticias") return; }
     if (!r.curso && r.vista === "orden" && r.k && info && info.ordenTodos && !PANEL && !st.ordV) await cargarOrdenVista(r.k);
     if (!r.curso && r.vista === "anotaciones" && info && info.anotaciones && !PANEL) {
       if (r.e !== st.anotEst) { st.anotEst = r.e; st.anotConf = null; st.anotUlt = null; }
@@ -234,12 +239,14 @@
     }
     pintar();
     window.scrollTo(0, 0);
+    if (!r.curso && r.vista === "noticias" && st.not) st.not.abrir();
   }
 
   /* ---------- Pantallas ---------- */
   function pintar() {
     marcoCY();
     pintarMenu();
+    document.body.classList.remove("en-noticias");
     const c = caja();
     if (!c) return;
     if (st.paso === "cargando") { c.innerHTML = '<p class="vacio">Cargando…</p>'; return; }
@@ -396,6 +403,7 @@
     cerrar: ico('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     ext: ico('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'),
     flecha: ico('<path d="m6 9 6 6 6-6"/>'),
+    noticia: ico('<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>'),
     prueba: ico('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/>'),
     lapiz: ico('<path d="M12 20h9"/><path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z"/>'),
     camara: ico('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>'),
@@ -428,8 +436,9 @@
         { id: "entrevistas", t: "Registro de entrevistas", ico: "entrevista", vista: true, activo: !!info.entrevistas },
         ...(info.ordenTodos ? [{ id: "orden", t: "Orden de las listas", ico: "numeros", vista: true, activo: true }] : []),
       ] },
-      { g: "agenda", t: "Agenda", ico: "calendario", items: [
+      { g: "agenda", t: !info.noticias ? "Agenda" : info.agenda ? "Agenda y noticias" : "Noticias", ico: info.noticias && !info.agenda ? "noticia" : "calendario", items: [
         { id: "agenda", t: "Agenda de mis cursos", ico: "agenda", vista: true, activo: !!info.agenda },
+        { id: "noticias", t: "Noticias", ico: "noticia", vista: true, activo: !!info.noticias, n: porVerNot() },
       ] },
       { g: "herramientas", t: "Administración", ico: "pieza", items: info.admin ? [
         { id: "admin", t: "Administración del colegio", ico: "pieza", ext: "../admin/", sitio: true },
@@ -469,7 +478,7 @@
       const dd = destino(it), activo = act === it.id;
       const tit = dd.ext ? ' title="Se abre en otra pantalla"' : "";
       return `<li><a class="in-menu__item${activo ? " is-activo" : ""}${dd.pronto ? " is-pronto" : ""}" href="${esc(dd.href)}"${activo ? ' aria-current="page"' : ""}${tit}>
-          ${MICO[it.ico] || ICONOS[it.ico] || ""}<span class="in-menu__t">${esc(it.t)}</span>${dd.pronto ? '<span class="in-menu__pronto">Pronto</span>' : dd.ext ? `<span class="in-menu__ext">${MICO.ext}<span class="in-oculto">(otra pantalla)</span></span>` : ""}</a></li>`;
+          ${MICO[it.ico] || ICONOS[it.ico] || ""}<span class="in-menu__t">${esc(it.t)}</span>${it.n ? `<span class="in-menu__n">${it.n}<span class="in-oculto"> por ver</span></span>` : ""}${dd.pronto ? '<span class="in-menu__pronto">Pronto</span>' : dd.ext ? `<span class="in-menu__ext">${MICO.ext}<span class="in-oculto">(otra pantalla)</span></span>` : ""}</a></li>`;
     };
     const grupo = (g) => {
       const abierto = !cerrados.includes(g.g) || g.items.some((x) => x.id === act);
@@ -558,6 +567,7 @@
     if (esVistaCY(r.vista) && info.pruebas) return pintarPruebas(c);
     if (r.vista === "materiales" && info.materiales) return pintarMateriales(c, r, cab);
     if (r.vista === "materiales-panel" && info.materiales && esDirectivo()) return pintarPanelMat(c, cab);
+    if (r.vista === "noticias" && info.noticias) return pintarNoticias(c, cab);
     if (r.vista === "perfil") {
       const j = jefaturas();
       c.innerHTML = cab({ id: "perfil", ico: "perfil" }, "Mi perfil", "") + `
@@ -666,6 +676,7 @@
       <h1 class="in-h1">Hola${info.nombre ? ", " + esc(primerNombre(info.nombre)) : ""}</h1>
       <p class="in-ayuda">Tus clases ${esc(info.anio)}. Toca una para ver ${info.notas ? "sus notas, " : ""}a los estudiantes que necesitan apoyo y el orden de la sala.</p>
       ${htmlBorrInicio()}
+      ${htmlNotInicio()}
       ${htmlHoy()}
       ${tarjetas.length ? `<ul class="in-clases">${tarjetas.map(tarjeta).join("")}</ul>
         <p class="pie-nota">Cada asignatura tiene su color. Con la cámara le pones una imagen de fondo a una tarjeta (queda en este equipo).</p>`
@@ -1157,7 +1168,7 @@
         <td data-l="Curso">${esc(f.curso)}</td>
         <td data-l="Qué"><span class="in-ag-tipo in-ag-tipo--${esc(f.tipo || "otro")}">${esc(TIPO_FE[f.tipo] || "Otro")}</span> <strong>${esc(f.titulo)}</strong>${f.asignatura ? `<small>${esc(f.asignatura)}</small>` : ""}${f.descripcion ? `<small class="in-suave">${esc(f.descripcion)}</small>` : ""}</td>
         <td data-l="">${f.puede ? (st.agBorrar === f.id ? `<span class="in-pl-seguro">¿Borrar?<button type="button" class="btn btn--peligro btn--chico" data-a="ag-borrar-si" data-id="${f.id}">Borrar</button><button type="button" class="btn-texto" data-a="ag-borrar-no">No</button></span>`
-          : `<span class="in-ag-acc"><button type="button" class="btn-texto" data-a="ag-editar" data-id="${f.id}">Cambiar</button><button type="button" class="btn-texto in-texto-suave" data-a="ag-borrar" data-id="${f.id}">Borrar</button></span>`) : `<small class="in-suave">${esc(f.autor || "")}</small>`}</td></tr>`;
+          : `<span class="in-ag-acc">${info.noticias && ["salida", "reunion", "actividad"].includes(f.tipo) && !st.agPasadas ? `<button type="button" class="btn-texto" data-a="ag-noticia" data-id="${f.id}">Hacer noticia<span class="in-oculto"> de ${esc(f.titulo)}</span></button>` : ""}<button type="button" class="btn-texto" data-a="ag-editar" data-id="${f.id}">Cambiar</button><button type="button" class="btn-texto in-texto-suave" data-a="ag-borrar" data-id="${f.id}">Borrar</button></span>`) : `<small class="in-suave">${esc(f.autor || "")}</small>`}</td></tr>`;
     c.innerHTML = top + errorCarga(st.fe, "la agenda")
       + (st.ag ? htmlFormAg() : `<div class="in-fila-botones in-ag-barra"><button type="button" class="btn" data-a="ag-nueva">+ Agregar una fecha</button>
           ${pasadas.length || st.agPasadas ? `<button type="button" class="btn-texto" data-a="ag-pasadas" aria-pressed="${!!st.agPasadas}">${st.agPasadas ? "Ver las próximas" : `Ver las pasadas (${pasadas.length})`}</button>` : ""}</div>`)
@@ -1240,6 +1251,7 @@
     if (a.startsWith("oa-")) { accionOa(a, b); return; }
     if (a === "ag-nueva") { const cs = misCursosCl(); st.ag = { curso: cs.length === 1 ? cs[0] : "", tipo: "prueba", asignatura: "", fecha: "", hora: "", titulo: "", descripcion: "", avisar: true }; st.agBorrar = null; st.msg = null; pintar(); const f = $("inAgForm"); if (f) f.elements[cs.length === 1 ? "asignatura" : "curso"].focus(); return; }
     if (a === "ag-editar") { const f = ((st.fe && st.fe.datos && st.fe.datos.fechas) || []).find((x) => x.id === +b.dataset.id); if (!f) return; st.ag = { id: f.id, curso: f.curso, tipo: f.tipo || "otro", asignatura: f.asignatura || "", fecha: f.fecha, hora: f.hora || "", titulo: f.titulo || "", descripcion: f.descripcion || "", avisar: false }; st.msg = null; pintar(); window.scrollTo(0, 0); return; }
+    if (a === "ag-noticia") { const f = ((st.fe && st.fe.datos && st.fe.datos.fechas) || []).find((x) => x.id === +b.dataset.id); if (f && info.noticias) noticiaDeFecha(f); return; }
     if (a === "ag-cancelar") { quitarBorr(st.ag && st.ag._k); st.ag = null; st.msg = null; pintar(); return; }
     if (a === "ag-pasadas") { st.agPasadas = !st.agPasadas; pintar(); return; }
     if (a === "ag-borrar") { st.agBorrar = +b.dataset.id; pintar(); return; }
@@ -1869,16 +1881,17 @@
     }
     $("inMatQue").innerHTML = htmlArchivoMat(g); $("inMatArchivo").focus({ preventScroll: true }); avisoMat(mal);
   }
-  const subirArchivoMat = (boleto, a, avance) => new Promise((ok, mal) => {
-    const x = (st.matSube = new XMLHttpRequest());
-    x.open("POST", servidor() + "/curso/materiales/subir");
+  // x: el pedido (para poder cancelarlo) · corte: qué decir si se corta la conexión
+  const subirA = (ruta, x, boleto, a, avance, corte) => new Promise((ok, mal) => {
+    x.open("POST", servidor() + ruta);
     Object.entries({ Authorization: "Sesion " + sesion, "X-Boleto": boleto, "Content-Type": "application/octet-stream" }).forEach(([k, v]) => x.setRequestHeader(k, v));
     x.upload.onprogress = (e) => { if (e.lengthComputable) avance(Math.min(99, Math.floor((e.loaded / e.total) * 100))); };
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { /* no era JSON */ } if (x.status === 200) { ok(j); return; } mal(Object.assign(new Error(j.error || "No se pudo subir el archivo. Inténtalo de nuevo."), { salir: !!j.salir, apagada: !!j.apagada })); };
-    x.onerror = () => mal(new Error("Se cortó la conexión mientras subía el archivo. Toca «Subir al banco» para intentarlo de nuevo."));
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { /* no era JSON */ } if (x.status === 200) { ok(j); return; } mal(Object.assign(new Error(j.error || "No se pudo subir el archivo. Inténtalo de nuevo."), { salir: !!j.salir, apagada: !!j.apagada, datos: j })); };
+    x.onerror = () => mal(new Error(corte));
     x.onabort = () => mal(Object.assign(new Error("Cancelaste la subida."), { cancelada: true }));
     x.send(a);
   });
+  const subirArchivoMat = (boleto, a, avance) => subirA("/curso/materiales/subir", (st.matSube = new XMLHttpRequest()), boleto, a, avance, "Se cortó la conexión mientras subía el archivo. Toca «Subir al banco» para intentarlo de nuevo.");
   async function guardarMat() {
     if (st.ocupado) return;
     leerFormMat(); avisoMat("");
@@ -1953,6 +1966,48 @@
       + (info.materialesFam ? "" : '<p class="in-ayuda">Las familias todavía no ven el banco en la app: eso se enciende en la administración del colegio.</p>') + '<div id="inMatPanel"></div>';
     st.matPanel = st.matPanel || MAT.panel({ pedir: conSesion, cursos: ordenHorarios, fallo: (e) => { if (e && (e.salir || e.apagada)) { fallo(e); return true; } return false; } });
     st.matPanel.montar($("inMatPanel"));
+  }
+
+  /* ---------- Noticias con diseño (interruptor «Noticias con diseño») ----------
+     Los profesores escriben y la dirección publica: en la app, en la página pública o como imagen para Instagram y el mural.
+     Las pantallas están en editor-noticias.js y el dibujo de los diez diseños en base/noticias.js; se bajan recién al entrar. */
+  const URL_NOT = [["../base/noticias.js?v=1", "NOTICIAS"], ["editor-noticias.js?v=1", "EDITOR_NOTICIAS"]].map(([u, k]) => [new URL(u, (document.currentScript && document.currentScript.src) || location.href).href, k]);
+  async function traerNoticias() {
+    if (st.not) return;
+    st.notError = "";
+    try {
+      for (const [src, k] of URL_NOT) {
+        if (!window[k]) await new Promise((ok, mal) => { const sc = document.createElement("script"); sc.src = src; sc.onload = () => (window[k] ? ok() : mal(new Error("sin noticias"))); sc.onerror = () => { sc.remove(); mal(new Error("sin noticias")); }; document.head.append(sc); });
+      }
+      if (st.paso === "listo" && !st.not) st.not = window.EDITOR_NOTICIAS.crear({
+        pedir: conSesion, base: servidor(), cursos: ordenHorarios, lugar: ruta, colegio: () => ({ nombre: nombreColegio(), color: sitio && sitio.color, logo: sitio && sitio.logo }),
+        subir: (boleto, blob, avance) => subirA("/curso/noticias/subir", new XMLHttpRequest(), boleto, blob, avance, "Se cortó la conexión mientras subía la foto. Lo escrito quedó guardado: inténtalo de nuevo."),
+        fallo: (e) => { if (e && (e.salir || e.apagada)) { fallo(e); return true; } return false; },
+        ir: (k, m, reemplaza) => { const x = "#" + new URLSearchParams(Object.entries({ v: "noticias", k, m }).filter(([, v]) => v)); if (reemplaza) { history.replaceState(null, "", x); hashAntes = x; } else if (location.hash === x) mostrar(); else location.hash = x; },
+        contar: (n) => { info.noticiasN = n; pintarMenu(); }, guardada: (id, k) => quitarDeBorr("not", null, id, k),
+      });
+    } catch (e) { st.notError = "No se pudo cargar esta parte. Revisa tu conexión e inténtalo de nuevo."; }
+  }
+  function pintarNoticias(c, cab) {
+    document.body.classList.add("en-noticias");
+    const lista = !ruta().k;
+    c.innerHTML = cab(itemMenu("noticias"), st.not ? st.not.titulo() : "Noticias", !lista ? "" : esDirectivo() ? "Escribe, revisa y publica lo que pasa en el colegio. Cada noticia sale con el nombre, el color y el logo del colegio." : "Cuenta lo que pasa en tus cursos. La dirección la revisa y la publica.") + '<div id="inNot"></div>';
+    if (st.not) st.not.montar($("inNot"));
+    else $("inNot").innerHTML = st.notError ? `<div class="tarjeta"><strong>${esc(st.notError)}</strong><div class="in-fila-botones"><button type="button" class="btn btn--suave btn--chico" data-a="not-reintentar">Reintentar</button></div></div>` : '<p class="vacio">Cargando…</p>';
+  }
+  // Para el menú y el inicio: lo que espera a esta persona (por revisar, si es de la dirección, y las que le devolvieron)
+  const porVerNot = () => { const n = (info && info.noticiasN) || {}; return (esDirectivo() ? n.revisar || 0 : 0) + (n.devueltas || 0); };
+  function htmlNotInicio() {
+    const n = info.noticias && info.noticiasN; if (!n) return "";
+    const l = [esDirectivo() && n.revisar ? [n.revisar === 1 ? "Hay una noticia por revisar" : `Hay ${n.revisar} noticias por revisar`, "revisar", "Revisar"] : null, n.devueltas ? [n.devueltas === 1 ? "Te devolvieron una noticia con un comentario" : `Te devolvieron ${n.devueltas} noticias con comentarios`, "mias", "Ver"] : null].filter(Boolean);
+    return l.map(([t, m, b]) => `<div class="tarjeta in-not-aviso">${MICO.noticia}<strong>${t}</strong><a class="btn btn--suave btn--chico" href="#v=noticias&amp;m=${m}">${b}</a></div>`).join("");
+  }
+  // Desde la agenda: una salida parte como ficha práctica y lo demás como «Guarda la fecha», con todos los cursos que van
+  function noticiaDeFecha(f) {
+    const juntas = ((st.fe && st.fe.datos && st.fe.datos.fechas) || []).filter((x) => x.fecha === f.fecha && x.tipo === f.tipo && x.titulo === f.titulo), cursos = ordenarCursos(juntas.map((x) => ({ curso: x.curso }))).map((x) => x.curso), salida = f.tipo === "salida";
+    const dia = fechaDiaMes(f.fecha).replace(/^./, (x) => x.toLowerCase());
+    const nueva = { diseno: salida ? "ficha" : "fecha", cursos, para: "cursos", texto: f.descripcion || "", datos: salida ? { etiqueta: "Salida pedagógica", titulo: f.titulo, filas: [`Cuándo: ${dia}${f.fin ? ` al ${fechaCorta(f.fin)}` : ""}`, f.hora ? `Hora: ${f.hora}` : "", cursos.length ? `${cursos.length > 1 ? "Cursos" : "Curso"}: ${listaY(cursos)}` : ""].filter(Boolean).join("\n") } : { titulo: f.titulo, dia: f.fecha, hora: f.hora || "" } };
+    trabajar(async () => { await traerNoticias(); if (!st.not) { mensaje(st.notError); return; } st.not.nueva(nueva); });
   }
 
   /* ---------- Anotaciones (interruptor «Anotaciones en la intranet docente»): el curso, el estudiante y la falta del
@@ -3989,6 +4044,7 @@
     if (/^(cl|pl|oa|ag)-/.test(a)) { accionClases(a, b); return; }
     if (/^(inf|en|al)-/.test(a)) { accionSeg(a, b); return; }
     if (/^mat-/.test(a)) { accionMat(a, b); return; }
+    if (a === "not-reintentar") { mostrar(); return; }
     if (a === "fondo-quitar") { const o = fondos(); delete o[b.dataset.k]; guardarFondos(o); pintar(); return; }
     if (a === "volver") { st.msg = null; ir("", ""); return; }
     if (a === "ext-copiar") { copiarTexto(b.dataset.t).then((ok) => mensaje(ok ? `Copié ${b.dataset.t}: pégalo en la barra de direcciones del navegador.` : "No pude copiar. Escríbelo tal cual.", ok ? "ok" : "error")); return; }
@@ -4323,6 +4379,11 @@
       st.matForm._k = _k || `mat|${datos.id || "n"}|${azarBorr()}`;
       ponerBorr(st.matForm._k, { k: "mat", c: "", id: datos.id || "", q: "Material: " + (datos.titulo.trim() || "sin título"), datos });
     }
+    const nt = st.not && st.not.copia();
+    if (nt) {
+      nt.E.k = nt.E.k || `not|${nt.datos.id || "n"}|${azarBorr()}`;
+      ponerBorr(nt.E.k, { k: "not", c: "", id: nt.datos.id || "", q: "Noticia: " + nt.titulo, datos: nt.datos });
+    }
     // Observaciones: las que se escribieron y aún no se guardan, de cada periodo
     if (cur && st.obsTxt) Object.keys(st.obsTxt).forEach((per) => {
       const O = cur.obs && cur.obs[per], m = st.obsTxt[per], datos = {}, ks = (st.obsK = st.obsK || {});
@@ -4350,12 +4411,13 @@
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") instantanea(); });
 
   /* Dónde se recupera cada copia y si este profesor todavía puede abrirla ahí */
-  const dondeBorr = (d) => (d.k === "ag" ? { v: "agenda" } : d.k === "en" ? { v: "entrevistas" } : d.k === "mat" ? { v: "materiales" } : { c: d.c, p: d.k === "ev" ? "notas" : d.k === "apoyo" ? "apoyos" : "observaciones" });
+  const dondeBorr = (d) => (d.k === "ag" ? { v: "agenda" } : d.k === "en" ? { v: "entrevistas" } : d.k === "mat" ? { v: "materiales" } : d.k === "not" ? { v: "noticias" } : { c: d.c, p: d.k === "ev" ? "notas" : d.k === "apoyo" ? "apoyos" : "observaciones" });
   const hrefBorr = (d) => { const w = dondeBorr(d); return "#" + new URLSearchParams(w.v ? { v: w.v } : { c: w.c, p: w.p }).toString(); };
   function sirveBorr(d) {
     if (d.k === "ag") return !PANEL && !!(info.menu && (info.clases || info.agenda));
     if (d.k === "en") return !PANEL && !!(info.menu && info.entrevistas);
     if (d.k === "mat") return !PANEL && !!(info.menu && info.materiales);
+    if (d.k === "not") return !PANEL && !!(info.menu && info.noticias);
     const x = info.cursos.find((y) => y.curso === d.c);
     if (!x) return false;
     if (d.k === "ev") return !!info.notas;
@@ -4363,7 +4425,7 @@
     return d.k === "apoyo" && !PANEL && !!x.jefe;
   }
   // La que se está escribiendo ahora mismo no se ofrece
-  const enUsoBorr = (k) => [st.ev, st.editApoyo, st.ag, st.enForm, st.matForm].some((o) => o && o._k === k) || Object.values(st.obsK || {}).includes(k);
+  const enUsoBorr = (k) => [st.ev, st.editApoyo, st.ag, st.enForm, st.matForm].some((o) => o && o._k === k) || (st.not && st.not.clave() === k) || Object.values(st.obsK || {}).includes(k);
   const haceBorr = (t) => {
     const m = Math.floor((Date.now() - t) / 6e4);
     return m < 1 ? "hace un momento" : m < 60 ? `hace ${plural(m, "minuto", "minutos")}` : m < 1440 ? `hace ${plural(Math.floor(m / 60), "hora", "horas")}` : `hace ${plural(Math.floor(m / 1440), "día", "días")}`;
@@ -4432,6 +4494,11 @@
       if (st.matForm && st.matForm._b && !confirm("Tienes otro material a medio escribir. ¿Cambiarlo por el que quedó en este equipo?")) return;
       st.matForm = { ...x, cursos: Array.isArray(x.cursos) ? x.cursos : [], _b: 1, _k: k }; st.matArchivo = null; st.matBorrar = "";
       return listo(`Recuperado. ${x.modo === "archivo" ? (x.id ? "Si habías elegido otro archivo, elígelo de nuevo. " : "Elige de nuevo el archivo. ") : ""}Revisa y toca «${x.id ? "Guardar cambios" : "Subir al banco"}».`);
+    }
+    if (d.k === "not") {
+      if (!st.not) { mensaje("Espera a que carguen las noticias."); return; }
+      if (st.not.sucia() && !confirm("Tienes otra noticia a medio escribir. ¿Cambiarla por la que quedó en este equipo?")) return;
+      st.not.soltar(); st.not.recuperar(x, k); pintar(); return;
     }
     if (d.k === "obs") {
       if (!cur || cur.curso !== d.c) return;

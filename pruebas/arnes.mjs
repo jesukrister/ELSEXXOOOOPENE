@@ -16,7 +16,7 @@ export function crearBase() {
   });
   const DB = {
     prepare: (s) => stmt(s),
-    batch: (l) => { sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); },
+    batch: (l) => { if (!l.length) throw new Error("D1_ERROR: No SQL statements detected."); sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); },
   };
   return { sq, DB };
 }
@@ -57,7 +57,7 @@ globalThis.fetch = async (u, o = {}) => {
 import fs from "node:fs";
 import path from "node:path";
 const PUBLICO = new URL("../publico/", import.meta.url).pathname;
-const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".txt": "text/plain" };
+const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".txt": "text/plain" };
 export const ASSETS = {
   async fetch(req) {
     let p = decodeURIComponent(new URL(req.url).pathname);
@@ -88,9 +88,10 @@ export async function api(ruta, body, extra = {}) {
   return [r.status, j];
 }
 // Un archivo sube solo en el cuerpo, con la sesión y el boleto en las cabeceras. Devuelve [estado, respuesta]
+// extra.ruta: otra subida que no sea la de los materiales (las fotos de las noticias)
 export async function subir(sesion, boleto, bytes, extra = {}) {
   const en = extra.en || { w, env };
-  const r = await en.w.fetch(new Request(ORIGEN + "/curso/materiales/subir", { method: "POST", headers: { origin: ORIGEN, Authorization: "Sesion " + sesion, "X-Boleto": boleto, "Content-Type": "application/octet-stream", ...(extra.largo === undefined ? {} : { "Content-Length": String(extra.largo) }) }, body: bytes }), en.env);
+  const r = await en.w.fetch(new Request(ORIGEN + (extra.ruta || "/curso/materiales/subir"), { method: "POST", headers: { origin: ORIGEN, Authorization: "Sesion " + sesion, "X-Boleto": boleto, "Content-Type": "application/octet-stream", ...(extra.largo === undefined ? {} : { "Content-Length": String(extra.largo) }) }, body: bytes }), en.env);
   return [r.status, await r.json()];
 }
 // El colegio en un servidor de verdad (http://localhost), para probar con el navegador lo que no se puede imitar: subir archivos

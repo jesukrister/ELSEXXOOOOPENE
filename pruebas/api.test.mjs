@@ -10,7 +10,7 @@ prueba("el correo está configurado", j.correo === true, j);
 [s, j] = await api("/config");
 prueba("/config trae el nombre del colegio", j.nombre === "Colegio Ejemplo", j);
 prueba("/config no trae datos personales", !JSON.stringify(j).includes("@"), j);
-prueba("todos los módulos parten activos, menos las anotaciones en la app y el banco de materiales (sus dos interruptores)", Object.entries(j.modulos).every(([k, v]) => v === !["appAnotaciones", "materiales", "appMateriales"].includes(k)), j.modulos);
+prueba("todos los módulos parten activos, menos las anotaciones en la app, el banco de materiales y las noticias (con todos sus interruptores)", Object.entries(j.modulos).every(([k, v]) => v === !["appAnotaciones", "materiales", "appMateriales", "noticias", "appNoticias", "webNoticias"].includes(k)), j.modulos);
 const html = await w.fetch(new Request(ORIGEN + "/intranet/"), env);
 prueba("la intranet se sirve desde publico/", html.status === 200 && (await html.text()).includes("intranet.js"));
 const raiz = await w.fetch(new Request(ORIGEN + "/"), env);

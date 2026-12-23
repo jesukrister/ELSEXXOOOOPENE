@@ -7,6 +7,8 @@
    - App: la app para familias y directivos (cuántos entraron, códigos de acceso por curso y hojas para imprimir).
    - Materiales: el banco de materiales (sus dos interruptores, la conexión con el Google Drive del colegio y todo lo que
      han subido los profesores).
+   - Noticias: sus tres interruptores (intranet, app y página pública) y la autorización de imagen de cada estudiante, sin
+     la que no se puede publicar una foto donde aparece.
    - Reglamento: las faltas (leves, graves y gravísimas) que salen como botones en «Anotaciones».
    - Respaldo: una copia de todo para guardar en el computador y el registro de cambios.
    Usa la misma sesión de la intranet (se entra allá). El RUT de los estudiantes solo se ve aquí.
@@ -19,16 +21,18 @@
   const leerSS = (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
   const sesion = () => leerSS("idoc-intranet-corta") || leerLS("idoc-intranet") || "";
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+  const listaY = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}` : l[0] || "");
   const norm = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const fecha = (t) => { const d = new Date(t); return `${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`; };
   const fechaHora = (t) => { const d = new Date(t); return `${fecha(t)}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["app", "App"], ["materiales", "Materiales"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
+  const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["app", "App"], ["materiales", "Materiales"], ["noticias", "Noticias"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
   const G = { leve: "Leve", grave: "Grave", gravisima: "Gravísima" };
 
   let D = null, ocupado = false;
   const st = { tab: "inicio", cursos: [], faltas: [], logo: undefined, estCurso: "", est: null, editEst: null, impEst: null, impProf: null, editProf: null, registro: null, app: null, appCurso: "", appCod: null, iconos: undefined,
-    mat: { drive: null, error: "", revisando: false, pasos: false, url: "", codigo: "", manifiesto: "", confirmar: null, aviso: "" }, matPanel: null };
+    mat: { drive: null, error: "", revisando: false, pasos: false, url: "", codigo: "", manifiesto: "", confirmar: null, aviso: "" }, matPanel: null,
+    img: { D: null, error: "", curso: "", cambios: {} } };
 
   /* ---------- Servidor ---------- */
   async function pedir(ruta, cuerpo) {
@@ -92,14 +96,15 @@
     const act = t.querySelector("[aria-current]");
     if (act && t.scrollWidth > t.clientWidth) t.scrollLeft = act.offsetLeft - (t.clientWidth - act.offsetWidth) / 2;
     const c = $("admin");
-    ({ inicio: pintarInicio, colegio: pintarColegio, cursos: pintarCursos, estudiantes: pintarEstudiantes, profesores: pintarProfesores, app: pintarApp, materiales: pintarMateriales, reglamento: pintarReglamento, respaldo: pintarRespaldo }[st.tab] || pintarInicio)(c);
+    ({ inicio: pintarInicio, colegio: pintarColegio, cursos: pintarCursos, estudiantes: pintarEstudiantes, profesores: pintarProfesores, app: pintarApp, materiales: pintarMateriales, noticias: pintarNoticias, reglamento: pintarReglamento, respaldo: pintarRespaldo }[st.tab] || pintarInicio)(c);
   }
-  window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (TABS.some(([x]) => x === k)) { st.tab = k; msg(""); pintar(); window.scrollTo(0, 0); if (k === "respaldo" && !st.registro) cargarRegistro(); if (k === "app") cargarApp(); if (k === "materiales") { cargarDrive(); if (st.matPanel) st.matPanel.refrescar(); } } });
+  window.addEventListener("hashchange", () => { const k = location.hash.slice(1); if (TABS.some(([x]) => x === k)) { st.tab = k; msg(""); pintar(); window.scrollTo(0, 0); if (k === "respaldo" && !st.registro) cargarRegistro(); if (k === "app") cargarApp(); if (k === "materiales") { cargarDrive(); if (st.matPanel) st.matPanel.refrescar(); } if (k === "noticias") cargarImagen(); } });
 
   /* ---------- Inicio ---------- */
   function pintarInicio(c) {
     const est = D.cursos.reduce((n, x) => n + x.estudiantes, 0), activos = D.profesores.filter((p) => p.activo).length;
     const sinJefe = D.cursos.filter((x) => x.estudiantes && !x.jefe).length;
+    const mo = D.colegio.modulos, enDrive = [mo.materiales || mo.appMateriales ? "los materiales" : "", mo.noticias ? "las fotos de las noticias" : ""].filter(Boolean);
     const pasos = [
       [!!D.colegio.nombre && D.colegio.nombre !== "Mi colegio", "Datos del colegio", "Nombre, logo, color y a quién avisar las faltas graves.", "colegio"],
       [D.cursos.length > 0, "Cursos y asignaturas", "La lista de cursos en orden, con sus asignaturas.", "cursos"],
@@ -107,8 +112,9 @@
       [D.profesores.length > 1, "Profesores", "Sube el Excel con correo, nombre, cursos y asignaturas.", "profesores"],
       [D.faltasPropias, "Reglamento", "Pega las faltas de tu reglamento para las anotaciones.", "reglamento"],
       [D.profesores.some((p) => p.invitado || p.activo) && D.profesores.length > 1, "Invitar a los profesores", "Les llega un correo con el enlace y los pasos para entrar.", "profesores"],
-      // Solo si el banco de materiales está encendido
-      ...(D.colegio.modulos.materiales || D.colegio.modulos.appMateriales ? [[D.driveListo && !D.driveError, "Google Drive para los materiales", D.driveError ? "Dejó de funcionar: mientras tanto no se pueden subir ni descargar archivos." : D.driveListo ? "Ahí se guardan los archivos que suben los profesores." : "Conéctalo para que los profesores puedan subir archivos. Mientras tanto solo pueden compartir enlaces.", "materiales"]] : []),
+      // Solo si el banco de materiales o las noticias están encendidos
+      ...(enDrive.length ? [[D.driveListo && !D.driveError, `Google Drive para ${listaY(enDrive)}`, D.driveError ? "Dejó de funcionar: mientras tanto no se pueden subir ni descargar archivos." : D.driveListo ? "Ahí se guardan los archivos que suben los profesores." : `Conéctalo para que los profesores puedan subir archivos. Mientras tanto solo pueden ${listaY([mo.materiales || mo.appMateriales ? "compartir enlaces" : "", mo.noticias ? "hacer noticias sin foto" : ""].filter(Boolean))}.`, "materiales"]] : []),
+      ...(mo.noticias ? [[D.conImagen > 0, "Autorización de imagen", "Anota qué familias la dieron: sin eso no se puede publicar una foto donde aparece un estudiante.", "noticias"]] : []),
     ];
     const yo = D.profesores.find((p) => p.correo === D.yo), pila = yo && yo.nombre && !/^administraci|^direcci/i.test(yo.nombre) ? ", " + yo.nombre.split(" ")[0] : "";
     c.innerHTML = `<h1 class="in-h1">Hola${esc(pila)}</h1>
@@ -287,11 +293,12 @@
     const lista = st.est && st.est.curso === st.estCurso ? st.est.estudiantes : null, E = st.editEst;
     c.innerHTML = `<h1 class="in-h1">Estudiantes</h1>
       <section class="tarjeta ad-sec"><h2>Cargar desde Excel</h2>
-        <p class="in-ayuda">El archivo necesita una fila de títulos con <b>RUT</b>, <b>Nombre</b> (mejor «Apellidos, Nombres»; o columnas separadas de Nombres y Apellidos) y <b>Curso</b>. El <b>Correo</b> es opcional. Sirve el Excel que descargas de otra plataforma si trae esas columnas (en cualquier orden).</p>
+        <p class="in-ayuda">El archivo necesita una fila de títulos con <b>RUT</b>, <b>Nombre</b> (mejor «Apellidos, Nombres»; o columnas separadas de Nombres y Apellidos) y <b>Curso</b>. ${D.colegio.modulos.noticias ? "El <b>Correo</b> y <b>Autoriza imagen</b> (sí o no) son opcionales." : "El <b>Correo</b> es opcional."} Sirve el Excel que descargas de otra plataforma si trae esas columnas (en cualquier orden).</p>
         <div class="ad-subir"><label class="btn in-archivo">Elegir archivo<input type="file" id="adEstArchivo" accept=".xlsx,.xls,.ods,.csv,.txt" hidden></label>
           <label class="campo" style="margin:0">Si el archivo no trae el curso<select id="adEstCurso"><option value="">El archivo trae el curso</option>${cursos.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>
           <button type="button" class="btn-texto" data-a="est-ejemplo">Descargar planilla de ejemplo</button></div>
         ${I ? `<div class="tarjeta ad-sec" style="margin-top:1rem;background:#fbfcfd"><strong>${plural(I.buenas, "estudiante listo", "estudiantes listos")}${I.cursos.length ? ` en ${plural(I.cursos.length, "curso", "cursos")}: ${esc(I.cursos.join(", "))}` : ""}.</strong>
+            ${I.imagen ? `<p class="in-ayuda">Trae la autorización de imagen de ${plural(I.imagen, "estudiante", "estudiantes")}: queda anotada en «Noticias».</p>` : ""}
             ${I.malas.length ? `<p class="in-ayuda">${plural(I.malas.length, "fila tiene", "filas tienen")} problemas y no se cargan:</p><ul class="ad-malas">${I.malas.slice(0, 15).map((m) => `<li>Fila ${m.fila}: ${esc(m.motivo)}</li>`).join("")}${I.malas.length > 15 ? `<li>…y ${I.malas.length - 15} más</li>` : ""}</ul>` : ""}
             <label class="casilla" style="margin-top:.6rem"><input type="checkbox" id="adEstReemplazar"><span>En esos cursos, sacar de la lista a quien no viene en el archivo (sus notas y anotaciones se guardan)</span></label>
             <div class="in-fila-botones"><button type="button" class="btn" data-a="est-guardar"${I.buenas ? "" : " disabled"}>Guardar estudiantes</button><button type="button" class="btn btn--suave" data-a="est-cancelar">Cancelar</button></div></div>` : ""}
@@ -314,7 +321,10 @@
   }
   const REGLAS_EST = { rut: /^(rut|run|r\.u\.t|r\.u\.n|rut estudiante|run estudiante|rut alumno)/, nombre: /^(nombre completo|nombre estudiante|nombre del estudiante|nombre alumno|estudiante|alumno|nombre)$/,
     nombres: /^nombres?$/, ap1: /^(apellido paterno|primer apellido|ap\.? paterno|paterno)$/, ap2: /^(apellido materno|segundo apellido|ap\.? materno|materno)$/, aps: /^apellidos$/,
-    curso: /^(curso|nivel y curso|curso y letra|grado)$/, correo: /^(correo|email|e-mail|mail|correo electronico|correo institucional)/ };
+    curso: /^(curso|nivel y curso|curso y letra|grado)$/, correo: /^(correo|email|e-mail|mail|correo electronico|correo institucional)/,
+    imagen: /^(imagen|fotos?)$|^(autoriz\w*|uso|derechos?|permiso)\b.*\b(imagen|fotos?|fotografias?)\b/ };
+  // «Autoriza imagen»: sí, no, o nada si la celda está vacía o dice otra cosa (así no cambia lo que ya estaba anotado)
+  const siONo = (v) => { const t = norm(v).replace(/[.!]/g, ""); return /^(si|s|x|1|ok|true|verdadero|autoriza|autorizad[oa]|si autoriza|firmad[oa])$/.test(t) ? true : /^(no|n|0|false|falso|no autoriza|no autorizad[oa])$/.test(t) ? false : undefined; };
   // Columnas separadas → «Apellido1 Apellido2, Nombres» (la coma ordena la lista por apellido)
   function apellidosNombres(r, col) {
     const ap = [col.aps !== undefined ? r[col.aps] : "", col.ap1 !== undefined ? r[col.ap1] : "", col.ap2 !== undefined ? r[col.ap2] : ""].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
@@ -331,7 +341,7 @@
       if (col.nombre === undefined && col.nombres === undefined) throw new Error("No encontré la columna Nombre (o Nombres y Apellidos).");
       const datos = filas.slice(i + 1).map((r, k) => ({ fila: i + k + 2, rut: r[col.rut],
         nombre: col.nombre !== undefined && r[col.nombre] ? r[col.nombre] : apellidosNombres(r, col),
-        curso: cursoFijo || r[col.curso], correo: col.correo !== undefined ? r[col.correo] : "" })).filter((x) => x.rut || x.nombre);
+        curso: cursoFijo || r[col.curso], correo: col.correo !== undefined ? r[col.correo] : "", ...(col.imagen !== undefined && D.colegio.modulos.noticias ? { imagen: siONo(r[col.imagen]) } : {}) })).filter((x) => x.rut || x.nombre);
       const j = await pedir("/colegio/estudiantes/importar", { filas: datos });
       st.impEst = { ...j, datos }; pintar();
     });
@@ -496,10 +506,12 @@
   }
   window.addEventListener("afterprint", () => { const caja = $("adImprimir"); if (caja) caja.innerHTML = ""; });
 
+  // Un interruptor de una función, con lo que hace (en «Materiales» y «Noticias»). fuera: no se puede encender por ahora
+  const interruptor = (a) => (k, t, d, fuera) => `<label class="casilla ad-inter"><input type="checkbox" data-a="${a}" value="${k}"${D.colegio.modulos[k] && !fuera ? " checked" : ""}${fuera ? " disabled" : ""}><span><strong>${t}</strong><br><span class="ad-bajo">${d}</span></span></label>`;
+
   /* ---------- Banco de materiales ---------- */
   function pintarMateriales(c) {
-    const mo = D.colegio.modulos;
-    const inter = (k, t, d, fuera) => `<label class="casilla ad-inter"><input type="checkbox" data-a="mat-modulo" value="${k}"${mo[k] && !fuera ? " checked" : ""}${fuera ? " disabled" : ""}><span><strong>${t}</strong><br><span class="ad-bajo">${d}</span></span></label>`;
+    const mo = D.colegio.modulos, inter = interruptor("mat-modulo");
     c.innerHTML = `<h1 class="in-h1">Banco de materiales</h1>
       <section class="tarjeta ad-sec"><h2>Encender</h2>
         <p class="in-ayuda">Los profesores suben las guías, lecturas y presentaciones que hacen, y todos pueden usarlas. Si quieres, los estudiantes también las encuentran en la app. Son dos interruptores: puedes partir por la intranet y abrirlo a las familias después.</p>
@@ -593,6 +605,55 @@
   }
 
   /* ---------- Reglamento ---------- */
+  /* ---------- Noticias ---------- */
+  const urlNoticias = () => location.origin + "/noticias/";
+  const seRetiraron = (l) => (!l || !l.length ? "" : ` ${l.length === 1 ? `Se retiró la noticia ${`«${l[0]}»`}` : `Se retiraron ${l.length} noticias (${listaY(l.map((x) => `«${x}»`))})`}: alguien que aparece en la foto ya no tiene autorización.`);
+  function pintarNoticias(c) {
+    const mo = D.colegio.modulos, inter = interruptor("not-modulo"), n = mo.noticias && st.img.D && st.img.D.noticias;
+    c.innerHTML = `<h1 class="in-h1">Noticias</h1>
+      <section class="tarjeta ad-sec"><h2>Encender</h2>
+        <p class="in-ayuda">Los profesores escriben lo que pasa en sus cursos, eligen uno de diez diseños y lo envían. Publican las cuentas marcadas como «Directivo» o «Administración» en «Profesores».</p>
+        ${inter("noticias", "En la intranet, para escribirlas", "Aparece «Noticias» en el menú. Con solo esto ya se pueden descargar las imágenes para Instagram, el mural o un correo.")}
+        ${inter("appNoticias", "En la app, para estudiantes y apoderados", !D.planApp ? "Tu plan no incluye la app para familias." : !mo.noticias ? "Enciende primero la de la intranet." : `Ven las de todo el colegio y las de su curso. Al publicar se puede enviar una notificación al celular.${mo.app ? "" : " Ahora la app está apagada: enciéndela en «App»."}`, !D.planApp || !mo.noticias)}
+        ${inter("webNoticias", "En una página pública", !mo.noticias ? "Enciende primero la de la intranet." : `La puede ver cualquier persona, sin entrar a nada: <a href="../noticias/" target="_blank" rel="noopener">${esc(urlNoticias().replace(/^https?:\/\//, ""))}</a>. En cada noticia se elige si sale ahí.`, !mo.noticias)}
+        ${n ? `<p class="ad-bajo ad-inter">${plural(n.publicadas, "publicada", "publicadas")} · ${n.revisar} por revisar. <a href="../intranet/#v=noticias">Abrir las noticias en la intranet</a></p>` : ""}</section>
+      ${mo.noticias ? `<section class="tarjeta ad-sec"><h2>Fotos ${D.driveListo && !D.driveError ? '<span class="ad-chip ad-chip--si">Google Drive conectado</span>' : `<span class="ad-chip ad-chip--no">${D.driveListo ? "El Google Drive no responde" : "Falta conectar el Google Drive"}</span>`}</h2>
+        <p class="in-ayuda">Las fotos quedan en el Google Drive del colegio, en la carpeta «Noticias». Es la misma conexión del banco de materiales.${D.driveListo && !D.driveError ? "" : " Mientras tanto se pueden publicar los diseños sin foto."}</p>
+        ${D.driveListo && !D.driveError ? "" : `<a class="btn btn--suave" style="margin-top:.9rem" href="#materiales">${D.driveListo ? "Revisar la conexión" : "Conectar el Google Drive"}</a>`}</section>
+      <section class="tarjeta ad-sec" id="adImagen"></section>` : ""}`;
+    pintarImagen();
+  }
+  async function cargarImagen(curso) {
+    const I = st.img;
+    if (!D.colegio.modulos.noticias) return;
+    try { I.D = await pedir("/colegio/imagen", { curso: curso === undefined ? I.curso : curso }); I.error = ""; I.curso = I.D.curso || ""; }
+    catch (e) { if (e && e.salir) { pintarSinSesion(); return; } I.error = e && e.message !== "Failed to fetch" ? e.message : "Sin conexión. Inténtalo cuando tengas internet."; }
+    if (st.tab === "noticias") pintar();
+  }
+  // Quiénes tienen autorización de imagen: primero los cursos y, al abrir uno, su lista
+  function pintarImagen() {
+    const el = $("adImagen"), I = st.img, d = I.D;
+    if (!el) return;
+    if (!d) { el.innerHTML = `<h2>Autorización de imagen</h2>${I.error ? `<p>${esc(I.error)}</p><button type="button" class="btn btn--suave" data-a="img-recargar">Intentar de nuevo</button>` : '<p class="vacio">Cargando…</p>'}`; return; }
+    if (I.curso && d.estudiantes) {
+      const vale = (e) => (e.rut in I.cambios ? I.cambios[e.rut] : e.si), faltan = d.estudiantes.filter((e) => vale(e) == null).length;
+      const tres = (e, i) => `<span class="ad-tres" role="radiogroup" aria-label="Autorización de imagen de ${esc(nombreLeible(e.nombre))}">${[["si", "Sí", true], ["no", "No", false], ["", "Sin registro", null]].map(([v, t, x]) => `<label data-v="${v}"><input type="radio" name="img-${i}" value="${v}" data-a="img-marca" data-r="${esc(e.rut)}"${vale(e) === x ? " checked" : ""}><span>${t}</span></label>`).join("")}</span>`;
+      el.innerHTML = `<h2>${esc(I.curso)}: autorización de imagen</h2>
+        <p class="in-ayuda">Marca «Sí» si su apoderado o apoderada firmó que autoriza publicar fotos donde aparece. Si alguien deja de autorizar, las noticias publicadas con su foto se retiran solas.</p>
+        <div class="in-fila-botones" style="align-items:center;margin-top:.9rem">${faltan ? `<button type="button" class="btn btn--suave btn--chico" data-a="img-todos">Marcar «Sí» a quienes no tienen registro (${faltan})</button>` : ""}<button type="button" class="btn-texto" data-a="img-volver">Volver a los cursos</button></div>
+        <div class="ad-marco" style="margin-top:1rem"><table class="ad-tabla ad-tabla--cartas ad-tabla--imagen"><thead><tr><th class="ad-num">N°</th><th>Estudiante</th><th>¿Autoriza?</th></tr></thead><tbody>
+          ${d.estudiantes.map((e, i) => `<tr><td data-l="N°" class="ad-num">${i + 1}</td><td data-l="Estudiante">${esc(e.nombre)}</td><td>${tres(e, i)}</td></tr>`).join("")}</tbody></table></div>
+        <div class="in-fila-botones" style="margin-top:1rem"><button type="button" class="btn" id="adImgGuardar" data-a="img-guardar"></button></div>`;
+      contarImagen(); return;
+    }
+    el.innerHTML = `<h2>Autorización de imagen</h2>
+      <p class="in-ayuda">Una foto donde aparece un estudiante solo se puede publicar si aquí dice que su apoderado o apoderada lo autorizó. Anota lo que firmaron, por ejemplo en la matrícula. También puedes subirlo en «Estudiantes», con una columna «Autoriza imagen» que diga sí o no.</p>
+      <div class="ad-marco"><table class="ad-tabla ad-tabla--cartas ad-tabla--app"><thead><tr><th>Curso</th><th class="ad-num">Autorizan</th><th class="ad-num">No autorizan</th><th class="ad-num">Sin registro</th><th><span class="in-oculto">Acciones</span></th></tr></thead><tbody>
+        ${d.cursos.map((x) => `<tr><td data-l="Curso"><strong>${esc(x.curso)}</strong></td><td data-l="Autorizan" class="ad-num">${x.si}</td><td data-l="No autorizan" class="ad-num">${x.no}</td><td data-l="Sin registro" class="ad-num">${x.n - x.si - x.no}</td><td class="ad-acc"><button type="button" class="btn btn--suave btn--chico" data-a="img-curso" data-c="${esc(x.curso)}">Anotar<span class="in-oculto"> las de ${esc(x.curso)}</span></button></td></tr>`).join("") || '<tr><td colspan="5" class="vacio">Aún no hay estudiantes. Súbelos en «Estudiantes».</td></tr>'}</tbody></table></div>`;
+  }
+  function contarImagen() { const b = $("adImgGuardar"), n = Object.keys(st.img.cambios).length; if (b) { b.textContent = n ? `Guardar ${plural(n, "cambio", "cambios")}` : "Guardar"; b.disabled = !n; } }
+  function marcarImagen(rut, si) { const I = st.img, e = I.D.estudiantes.find((x) => x.rut === rut); if (!e) return; if (e.si === si) delete I.cambios[rut]; else I.cambios[rut] = si; }
+
   function pintarReglamento(c) {
     const fila = (f, i) => `<tr><td data-l="Código"><input type="text" class="ad-falta-c" data-f="c" data-i="${i}" value="${esc(f.c)}" maxlength="10" aria-label="Código"></td>
       <td data-l="Gravedad"><select class="ad-falta-g" data-f="g" data-i="${i}" aria-label="Gravedad">${Object.entries(G).map(([k, n]) => `<option value="${k}"${f.g === k ? " selected" : ""}>${n}</option>`).join("")}</select></td>
@@ -618,7 +679,7 @@
     const R = D.respaldo, reg = st.registro;
     c.innerHTML = `<h1 class="in-h1">Respaldo y registro</h1>
       <section class="tarjeta ad-sec"><h2>Copia de todo</h2>
-        <p class="in-ayuda">Descarga un archivo con todos los datos del colegio (listas, notas, apoyos, anotaciones, entrevistas, agenda y la lista del banco de materiales). Incluye datos personales: guárdalo en un lugar seguro.${D.driveListo ? " Los archivos de los materiales no van en esta copia: están en el Google Drive del colegio." : ""}</p>
+        <p class="in-ayuda">Descarga un archivo con todos los datos del colegio (listas, notas, apoyos, anotaciones, entrevistas, agenda, noticias y la lista del banco de materiales). Incluye datos personales: guárdalo en un lugar seguro.${D.driveListo ? " Los archivos de los materiales y las fotos de las noticias no van en esta copia: están en el Google Drive del colegio." : ""}</p>
         <button type="button" class="btn" data-a="respaldo">Descargar copia</button>
         <p class="in-ayuda">Además, el servidor hace una copia automática cada noche (se guardan 30 días) y guarda la versión anterior de cada evaluación, apoyo y entrevista antes de cambiarla (4 meses).${R && R.dia ? ` Última copia automática: ${esc(R.dia)}${R.listo ? "" : " (en curso)"}.` : ""}</p></section>
       <section class="tarjeta ad-sec"><h2>Registro de cambios de la administración</h2>
@@ -643,6 +704,18 @@
       });
       return;
     }
+    if (t.dataset && t.dataset.a === "not-modulo") {
+      const k = t.value, si = t.checked;
+      trabajar(async () => {
+        try { await pedir("/colegio/guardar", { colegio: { modulos: { ...D.colegio.modulos, [k]: si } } }); await cargar(true); } finally { pintar(); }
+        msg(k === "noticias" ? (si ? "Listo: los profesores ya ven «Noticias» en su menú." : "Listo: las noticias ya no aparecen en la intranet, la app ni la página pública. Lo publicado se guarda.")
+          : k === "appNoticias" ? (si ? `Listo: las familias ya ven las noticias en la app${D.colegio.modulos.app ? "" : " apenas la enciendas"}.` : "Listo: las familias ya no ven las noticias en la app.")
+          : si ? `Listo: la página pública está en ${urlNoticias()}` : "Listo: la página pública ya no se puede ver.", "ok");
+        cargarImagen();
+      });
+      return;
+    }
+    if (t.dataset && t.dataset.a === "img-marca") { marcarImagen(t.dataset.r, t.value === "si" ? true : t.value === "no" ? false : null); contarImagen(); return; }
     if (t.dataset && t.dataset.pc !== undefined) { leerEditProf(); pintar(); const el = document.querySelector(`[data-pc="${CSS.escape(t.dataset.pc)}"]`); if (el) el.focus(); }
   });
   document.addEventListener("click", (e) => {
@@ -668,13 +741,14 @@
       return;
     }
     // Estudiantes
-    if (a === "est-ejemplo") { descargar("estudiantes-ejemplo.csv", "﻿RUT;Nombre;Curso;Correo\n11.111.111-1;Apellido Apellido, Nombres;1° básico A;\n"); return; }
+    if (a === "est-ejemplo") { const im = D.colegio.modulos.noticias; descargar("estudiantes-ejemplo.csv", `﻿RUT;Nombre;Curso;Correo${im ? ";Autoriza imagen" : ""}\n11.111.111-1;Apellido Apellido, Nombres;1° básico A;${im ? ";sí" : ""}\n`); return; }
     if (a === "est-cancelar") { st.impEst = null; pintar(); return; }
     if (a === "est-guardar") {
       const I = st.impEst, reemplazar = $("adEstReemplazar").checked;
       if (reemplazar && !confirm("En los cursos del archivo, quien no viene sale de la lista. Sus notas y anotaciones se guardan. ¿Seguir?")) return;
       trabajar(async () => { const j = await pedir("/colegio/estudiantes/importar", { filas: I.datos, guardar: true, reemplazar }); st.impEst = null; st.est = null; await cargar(true); pintar();
-        msg(`Listo: ${plural(j.guardados, "estudiante guardado", "estudiantes guardados")}${j.salen ? `; ${plural(j.salen, "salió", "salieron")} de la lista` : ""}.`, "ok"); });
+        st.img.D = null; st.img.cambios = {};
+        msg(`Listo: ${plural(j.guardados, "estudiante guardado", "estudiantes guardados")}${j.salen ? `; ${plural(j.salen, "salió", "salieron")} de la lista` : ""}.${seRetiraron(j.retiradas)}`, "ok"); });
       return;
     }
     if (a === "est-editar") { const e2 = (st.est.estudiantes || []).find((x) => x.rut === b.dataset.r); if (e2) { st.editEst = { ...e2, rutOriginal: e2.rut }; pintar(); const n = $("adEstNombre"); if (n) n.focus(); } return; }
@@ -780,6 +854,15 @@
       trabajar(async () => { st.mat.drive = await pedir("/colegio/materiales/drive/desconectar"); D.driveListo = st.mat.drive.conectado; D.driveError = false; pintarDrive(); msg("Listo: el Google Drive quedó desconectado.", "ok"); });
       return;
     }
+    // Noticias: autorización de imagen
+    if (a === "img-recargar") { st.img.error = ""; pintarImagen(); cargarImagen(); return; }
+    if (a === "img-curso") { st.img.cambios = {}; trabajar(async () => { await cargarImagen(b.dataset.c); const s2 = $("adImagen"); if (s2) s2.scrollIntoView({ block: "start" }); }); return; }
+    if (a === "img-volver") { if (Object.keys(st.img.cambios).length && !confirm("Hay cambios sin guardar. ¿Volver sin guardarlos?")) return; Object.assign(st.img, { curso: "", cambios: {} }); pintarImagen(); return; }
+    if (a === "img-todos") { st.img.D.estudiantes.forEach((x) => { if ((x.rut in st.img.cambios ? st.img.cambios[x.rut] : x.si) == null) marcarImagen(x.rut, true); }); pintarImagen(); const g = $("adImgGuardar"); if (g) g.focus(); return; }
+    if (a === "img-guardar") {
+      trabajar(async () => { const I = st.img, j = await pedir("/colegio/imagen/guardar", { curso: I.curso, lista: I.cambios }); I.D = j; I.cambios = {}; D.conImagen = j.cursos.reduce((s, x) => s + x.si + x.no, 0); pintar(); msg(`Listo: se guardó.${seRetiraron(j.retiradas)}`, "ok"); });
+      return;
+    }
     // Reglamento
     if (a.startsWith("falta-")) leerFaltas();
     if (a === "falta-agregar") { st.faltas.push({ c: "", g: "leve", corto: "", texto: "" }); pintar(); const l = document.querySelectorAll('[data-f="c"]'); if (l.length) l[l.length - 1].focus(); return; }
@@ -822,5 +905,6 @@
     if (st.tab === "respaldo") cargarRegistro();
     if (st.tab === "app") cargarApp();
     if (st.tab === "materiales") cargarDrive();
+    if (st.tab === "noticias") cargarImagen();
   })();
 })();

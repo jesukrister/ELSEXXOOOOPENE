@@ -94,6 +94,7 @@ console.log(`
    Primera cuenta:  ${admin} (entra con «Primera vez u olvidé mi contraseña»: le llega un código al correo)
    Materiales:      el banco de materiales viene apagado. Para usarlo: ${base2}/admin/#materiales
                     (ahí se enciende y se conecta el Google Drive del colegio${driveUrl ? ", que ya quedó puesto" : ""})
+   Noticias:        también vienen apagadas. Para usarlas: ${base2}/admin/#noticias
 
    No olvides subir colegios/${slug}.json a GitHub para que las actualizaciones lleguen a este colegio.
 `);
@@ -106,6 +107,7 @@ if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_S
   ...(conApp(ficha) ? [`| App para familias y directivos | ${base2}/app/ |`] : []), "",
   `**Primera cuenta:** ${admin}. Entra a la intranet con «Primera vez u olvidé mi contraseña»: le llega un código al correo.`, "",
   `**Banco de materiales:** viene apagado. En ${base2}/admin/#materiales se enciende y se conecta el Google Drive del colegio (5 minutos, con la cuenta de Google del colegio).`, "",
+  `**Noticias:** también vienen apagadas. En ${base2}/admin/#noticias se encienden y se anotan las autorizaciones de imagen. Para usar fotos hace falta el mismo Google Drive.`, "",
   `Plan: ${conApp(ficha) ? "intranet + app" : "solo intranet"}${ficha.plan ? " · " + ficha.plan : ""}. Ficha: \`colegios/${slug}.json\`.`,
   e.ok ? `Revisión: versión ${e.version}, correo ${e.correo ? "activo" : "**sin configurar**"}.` : `Revisión: aún no responde (${e.error}). Con un dominio propio puede tardar unos minutos.`, "",
 ].join("\n"));

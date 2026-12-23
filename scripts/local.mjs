@@ -1,10 +1,10 @@
 // La intranet, la administración y la app completas en tu computador, sin Cloudflare: para probar cambios o mostrarlas
 // a un colegio.
 // Los correos no salen: el código para entrar aparece aquí, en la consola. El Google Drive también es de mentira: los
-// archivos del banco de materiales quedan en .local/ (en la demo ya viene conectado).
+// archivos del banco de materiales y las fotos de las noticias quedan en .local/ (en la demo ya viene conectado).
 //
 //   node scripts/local.mjs                 colegio vacío (entra con admin@colegio.test)
-//   node scripts/local.mjs --demo          «Colegio Demostración» con cursos, profesores, notas, agenda y avisos inventados
+//   node scripts/local.mjs --demo          «Colegio Demostración» con cursos, profesores, notas, agenda, avisos y noticias inventados
 //   node scripts/local.mjs --puerto 8790   otro puerto
 //   node scripts/local.mjs --borrar        empieza de cero (borra .local/)
 //   node scripts/local.mjs --abrir         abre el navegador cuando está lista
@@ -34,7 +34,7 @@ const stmt = (sql, args = []) => ({
   first: async () => sq.prepare(sql).get(...args) || null,
   all: async () => ({ results: sq.prepare(sql).all(...args) }),
 });
-const DB = { prepare: (s) => stmt(s), batch: (l) => { sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); } };
+const DB = { prepare: (s) => stmt(s), batch: (l) => { if (!l.length) throw new Error("D1_ERROR: No SQL statements detected."); sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); } };
 
 // Correo de mentira: el código se muestra en la consola
 const CORREO = "http://correo.local/exec";
@@ -56,7 +56,7 @@ globalThis.fetch = async (u, o = {}) => {
 };
 
 const PUBLICO = path.join(RAIZ, "publico");
-const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".txt": "text/plain; charset=utf-8" };
+const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 const ASSETS = {
   async fetch(req) {
     let p = decodeURIComponent(new URL(req.url).pathname);
@@ -91,10 +91,10 @@ async function llenarDemo() {
   console.log("  Preparando el Colegio Demostración…");
   const adm = await entrar("direccion@demo.test", "Demo.2026!");
   const { modulos } = await (await w.fetch(new Request(ORIGEN + "/config"), env)).json();
-  await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Demostración", corto: "Demostración", color: "#22577a", cursos: CURSOS.map((n) => ({ nombre: n, asignaturas: [] })), encargado: "Inspectoría General", avisar: ["inspectoria@demo.test"], modulos: { ...modulos, materiales: true, appMateriales: true } } });
+  await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Demostración", corto: "Demostración", color: "#22577a", cursos: CURSOS.map((n) => ({ nombre: n, asignaturas: [] })), encargado: "Inspectoría General", avisar: ["inspectoria@demo.test"], modulos: { ...modulos, materiales: true, appMateriales: true, noticias: true, appNoticias: true, webNoticias: true } } });
   const filas = [];
   let k = 0;
-  for (const curso of CURSOS) for (let i = 0; i < 28; i++, k++) filas.push({ rut: `${23000000 + k}-${dv(23000000 + k)}`, nombre: `${APE[(k * 7) % 20]} ${APE[(k * 3 + 5) % 20]}, ${NOM[(k * 11) % 30]}`, curso });
+  for (const curso of CURSOS) for (let i = 0; i < 28; i++, k++) filas.push({ rut: `${23000000 + k}-${dv(23000000 + k)}`, nombre: `${APE[(k * 7) % 20]} ${APE[(k * 3 + 5) % 20]}, ${NOM[(k * 11) % 30]}`, curso, ...(i % 7 === 5 ? {} : { imagen: i % 7 !== 3 }) });
   await api("/colegio/estudiantes/importar", { sesion: adm, filas, guardar: true });
   const PROFES = [["lenguaje@demo.test", "Paula Lenguaje Demo", "Lenguaje y Comunicación"], ["matematica@demo.test", "Jorge Matemática Demo", "Matemática"], ["historia@demo.test", "Marcela Historia Demo", "Historia, Geografía y Ciencias Sociales"], ["ciencias@demo.test", "Andrés Ciencias Demo", "Ciencias Naturales"], ["ingles@demo.test", "Claudia Inglés Demo", "Inglés"]];
   await api("/colegio/profesores/importar", { sesion: adm, guardar: true, profesores: PROFES.map(([correo, nombre, asig]) => ({ correo, nombre, cursos: CURSOS, asignaturas: Object.fromEntries(CURSOS.map((c) => [c, [asig]])) })) });
@@ -136,12 +136,50 @@ async function llenarDemo() {
     if (!j.ok) throw new Error(`La demo no pudo guardar «${titulo}»: ${j.error}`);
     if (pdf) await w.fetch(new Request(ORIGEN + "/curso/materiales/subir", { method: "POST", headers: { origin: ORIGEN, Authorization: "Sesion " + s, "X-Boleto": j.boleto, "Content-Length": String(pdf.length), "cf-connecting-ip": "127.0.0.1" }, body: pdf }), env);
   }
+  await noticiasDemo(adm, sesiones);
   const cods = await api("/colegio/app/codigos", { sesion: adm, curso: "7° básico A" });
   if (cods.estudiantes && cods.estudiantes[0]) {
     demoFamilia = { rut: cods.estudiantes[0].rut, codigo: cods.estudiantes[0].apo.codigo, version: versionCodigo() };
     fs.writeFileSync(path.join(CARPETA, "demo-familia.json"), JSON.stringify(demoFamilia));
   }
   console.log("  Listo.");
+}
+
+// Noticias inventadas: siete publicadas, dos por revisar y una devuelta. Las fotos son ilustraciones hechas para esto; las dos
+// publicadas con foto traen la imagen ya armada (armada-….jpg), como la deja el navegador de quien publica
+async function noticiasDemo(adm, sesiones) {
+  const jpg = (n) => fs.readFileSync(new URL(`../pruebas/fotos/${n}.jpg`, import.meta.url)), ses = (correo) => sesiones[correo] || adm;
+  const pedir = async (sesion, ruta, d) => { const j = await api("/curso/noticias" + ruta, { sesion, ...d }); if (j.error) throw new Error(`La demo no pudo con una noticia (${ruta}): ${j.error}`); return j; };
+  const subir = async (sesion, boleto, b) => { const r = await w.fetch(new Request(ORIGEN + "/curso/noticias/subir", { method: "POST", headers: { origin: ORIGEN, Authorization: "Sesion " + sesion, "X-Boleto": boleto, "Content-Length": String(b.length), "cf-connecting-ip": "127.0.0.1" }, body: b }), env); if (!r.ok) throw new Error("La demo no pudo subir una foto: " + (await r.text())); };
+  const muestra = new Date(Date.now() + 12 * 864e5); while ([0, 6].includes(muestra.getUTCDay())) muestra.setUTCDate(muestra.getUTCDate() + 1);
+  const octavo = (await pedir(ses("matematica@demo.test"), "/curso", { curso: "8° básico A" })).estudiantes.find((e) => e.si);
+  const LISTA = [
+    ["lenguaje@demo.test", "foto", { etiqueta: "Semana del libro", titulo: "La biblioteca estrenó rincón de lectura", bajada: "Cada curso eligió un cuento y lo leyó en voz alta para otro curso." }, "El rincón queda abierto en los dos recreos, con más de cien libros para llevar a la casa.\n\nGracias a las familias que donaron libros.", { fotos: ["biblioteca"], armada: "libro" }],
+    ["direccion@demo.test", "aviso", { nivel: "cambio", titulo: "El viernes la salida es a las 13:00", bajada: "Habrá reunión de profesores. El almuerzo se entrega igual.", vence: "Vale solo para este viernes" }, ""],
+    ["historia@demo.test", "ficha", { etiqueta: "Salida pedagógica", titulo: "7° básico va al museo", filas: "Salida: 08:30, desde la entrada principal\nRegreso: 13:00\nLlevar: colación, agua y jockey\nPermiso: firmado, hasta el miércoles" }, "", { cursos: ["7° básico A"] }],
+    ["ciencias@demo.test", "galeria", { titulo: "Una feria con ciencia, huerto y deporte", bajada: "Lo que mostraron los cursos en la feria del colegio." }, "El 7° básico A mostró un filtro de agua hecho con arena y carbón. El 5° básico A presentó su huerto y el 1° medio A jugó la final de vóleibol.", { fotos: ["feria", "huerto", "cancha"], armada: "feria" }],
+    ["direccion@demo.test", "fecha", { titulo: "Muestra de proyectos", dia: muestra.toISOString().slice(0, 10), hora: "10:00", lugar: "Patio techado" }, "Cada curso presenta lo que hizo este semestre. Las familias pueden venir."],
+    ["lenguaje@demo.test", "dato", { etiqueta: "Biblioteca", numero: "312", titulo: "libros prestados este semestre", bajada: "En el semestre anterior fueron 180." }, ""],
+    ["ingles@demo.test", "titular", { etiqueta: "Talleres", titulo: "El taller de inglés suma un segundo grupo", bajada: "Parte el lunes, de 15:30 a 16:30, en la sala 12. Quedan cupos para 5° y 6° básico." }, ""],
+    ["lenguaje@demo.test", "cita", { frase: "Cuando leen en voz alta, hasta los más callados quieren seguir.", autor: "Paula Lenguaje Demo", cargo: "Profesora de Lenguaje" }, "", { fotos: ["profesora"], queda: "propuesta" }],
+    ["matematica@demo.test", "felicita", { etiqueta: "Felicitaciones", nombre: octavo.corto, titulo: "Primer lugar en el torneo interescolar de ajedrez", curso: "8° básico A" }, "", { fotos: ["estudiante"], personas: { "8° básico A": [octavo.id] }, queda: "propuesta" }],
+    ["lenguaje@demo.test", "titular", { etiqueta: "Concurso", titulo: "Se abre el concurso de cuentos breves", bajada: "Máximo una página, con tema libre. Se entrega en la biblioteca." }, "", { queda: "devuelta" }],
+  ];
+  for (const [i, [correo, diseno, datos, texto, o = {}]] of LISTA.entries()) {
+    const s = ses(correo), fotos = (o.fotos || []).map(jpg);
+    const n = await pedir(s, "/guardar", { diseno, datos, texto, cursos: o.cursos || [], personas: o.personas || {}, sinEst: !!fotos.length && !o.personas, fotos: fotos.map((b) => ({ bytes: b.length, ancho: 1500, alto: 1500 })) });
+    for (const x of n.boletos) await subir(s, x.boleto, fotos[x.orden]);
+    const { t } = await pedir(s, "/enviar", { id: n.id, t: n.t });
+    if (o.queda === "devuelta") await pedir(adm, "/devolver", { id: n.id, t, comentario: "Falta decir hasta qué día se puede entregar." });
+    if (o.queda) continue;
+    if (o.armada) {
+      const l = { web: jpg(`armada-${o.armada}-web`), post: jpg(`armada-${o.armada}-post`) };
+      const { boletos } = await pedir(adm, "/imagenes", { id: n.id, t, imagenes: { web: { bytes: l.web.length, ancho: 1200, alto: 630 }, post: { bytes: l.post.length, ancho: 1080, alto: 1350 } } });
+      for (const x of boletos) await subir(adm, x.boleto, l[x.uso]);
+    }
+    await pedir(adm, "/publicar", { id: n.id, t, app: true, web: !o.cursos });
+    sq.prepare("UPDATE noticias SET publicada = ? WHERE id = ?").run(Date.now() - i * 55 * 3600e3, n.id); // una cada dos días, más o menos
+  }
 }
 
 const servidor = http.createServer(async (req, res) => {
@@ -160,7 +198,8 @@ servidor.listen(PUERTO, async () => {
   console.log(`
   Intranet:        ${ORIGEN}/intranet/
   Administración:  ${ORIGEN}/admin/
-  App familias:    ${ORIGEN}/app/${demoFamilia ? `   (apoderado de prueba: RUT ${demoFamilia.rut}, código ${demoFamilia.codigo})` : ""}
+  App familias:    ${ORIGEN}/app/${demoFamilia ? `   (apoderado de prueba: RUT ${demoFamilia.rut}, código ${demoFamilia.codigo})` : ""}${a.demo ? `
+  Noticias:        ${ORIGEN}/noticias/   (página pública)` : ""}
   ${a.demo ? `Entra como direccion@demo.test (o lenguaje@, matematica@, historia@, ciencias@, ingles@demo.test)
   con la contraseña Demo.2026!` : `Primera vez: entra con admin@colegio.test y toca «Primera vez u olvidé mi contraseña».
   El código aparece aquí.`}

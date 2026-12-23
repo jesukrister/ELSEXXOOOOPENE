@@ -19,16 +19,19 @@
      POST /curso/materiales...    Banco de materiales (los profesores suben, buscan y descargan)
      POST /panel/materiales...    el banco para UTP y dirección (cuentas con «Directivo» o «Administración»)
      GET  /archivo/<enlace>/...   descarga de un material: enlace firmado que dura 10 minutos
+     POST /curso/noticias...      Noticias con diseño (los profesores escriben; la dirección revisa y publica)
+     GET  /foto/<enlace>          una foto o imagen de una noticia: enlace firmado que dura unas horas
+     GET  /noticias/...           la página pública de noticias del colegio (si la encendió)
    Secretos (wrangler secret put): CORREO_URL y CORREO_CLAVE (script de correo), ADMIN_CORREO (primera cuenta
    de administración, se crea sola la primera vez). Opcionales: DRIVE_URL y DRIVE_CLAVE (script del Google Drive del
-   colegio para el banco de materiales; lo normal es conectarlo después, en /admin/ › «Materiales»).
+   colegio para el banco de materiales y las fotos de las noticias; lo normal es conectarlo después, en /admin/ › «Materiales»).
    Variables (las escribe scripts/comun.mjs desde colegios/<colegio>.json): COLEGIO_NOMBRE, COLEGIO_COLOR, PLAN
    ("intranet" = sin la app de las familias), MODULOS_APAGADOS (los que parten apagados) y SUSPENDIDO ("1" = solo se
    puede entrar y descargar el respaldo).
    ========================================================== */
 
 // Versión de este código (se ve en /estado)
-const VERSION = "2026-12-22-v1";
+const VERSION = "2026-12-23-v1";
 // Nombre del producto (aparece en los correos y en la intranet)
 const PRODUCTO = "Intranet Docente";
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -415,6 +418,7 @@ async function intranetProfe(db, q, ruta, d) {
     return { ...nueva, anio, nombre: p.nombre || "", correo: p.correo, admin: !!p.admin, directivo: !!p.directivo, notas: act("notas"), graficos: false, menu: true, anotaciones: act("anotaciones"),
       clases: false, agenda: act("agenda"), informes: false, entrevistas: act("entrevistas"), alertas: false, ordenLista: act("ordenLista"), libro: act("notas") && act("libro"), observaciones: false, notasAnio: act("notas") && act("notasAnio"), extensiones: false, borradores: act("borradores"),
       materiales: act("materiales"), materialesFam: act("app") && act("appMateriales"),
+      noticias: act("noticias"), ...(act("noticias") ? { noticiasFam: noticiasEnApp(mo), noticiasWeb: noticiasEnWeb(mo), noticiasN: await cuentaNoticias(db, p.correo) } : {}),
       pruebas: act("pruebas"), ...(act("pruebas") ? { corrigeya: { perfil: await perfilCorrigeYa(db, p.correo) } } : {}),
       ...((await ordenTodos()) ? { ordenTodos: true, cursosOrden: await cursosConOrden(db, anio, jefes) } : {}), anioClases: { inicio: aj.inicioClases, fin: aj.finClases, invInicio: aj.invInicio, invFin: aj.invFin },
       app: {}, tipos: TIPOS_APOYO, medidas: MEDIDAS_APOYO, salaMax: SALA_MAX,
@@ -525,9 +529,14 @@ async function guardarAntes(db, tabla, clave, curso, accion, fila, correo) {
 const PARTES_FIJAS = [
   ["apoyos", "SELECT * FROM apoyos"], ["salas", "SELECT * FROM salas"], ["orden_lista", "SELECT * FROM orden_lista"], ["jefaturas", "SELECT * FROM jefaturas"], ["anotaciones", "SELECT * FROM anotaciones"],
   ["fechas", "SELECT * FROM fechas_curso"], ["profesores", "SELECT correo, nombre, cursos, asignaturas, admin, directivo FROM profesores"], ["entrevistas", "SELECT * FROM entrevistas"],
-  ["avisos", "SELECT * FROM avisos"],
+  ["avisos", "SELECT * FROM avisos"], ["autorizacion_imagen", "SELECT * FROM autorizacion_imagen"],
 ];
-const MAT_POR_PARTE = 500;
+// Las tablas que más crecen van por partes: una fila de la base no puede pasar de 2 MB
+const POR_PARTES = {
+  materiales: [500, () => `SELECT ${COLUMNAS_MAT} FROM materiales ORDER BY creado, id`],
+  noticias: [250, () => "SELECT * FROM noticias ORDER BY creado, id"],
+  noticias_fotos: [1500, () => "SELECT * FROM noticias_fotos ORDER BY t, id"],
+};
 async function respaldoDiario(db, cuando) {
   const t = new Date(cuando || Date.now());
   const hora = +new Intl.DateTimeFormat("en", { timeZone: "America/Santiago", hour: "numeric", hourCycle: "h23" }).format(t);
@@ -537,13 +546,17 @@ async function respaldoDiario(db, cuando) {
   if (e.dia === dia && e.listo) return 0;
   const hechas = new Set(e.dia === dia ? e.hechas || [] : []);
   const cursos = (await db.prepare("SELECT DISTINCT curso FROM evaluaciones").all()).results.map((r) => r.curso);
-  const nMat = (await db.prepare("SELECT COUNT(*) AS n FROM materiales").first()).n;
-  const partes = [...PARTES_FIJAS.map(([k]) => k), ...cursos.map((c) => "evaluaciones|" + c), ...Array.from({ length: Math.ceil(nMat / MAT_POR_PARTE) }, (_, i) => "materiales|" + i)].filter((k) => !hechas.has(k));
+  const cortadas = [];
+  for (const [tabla, [n]] of Object.entries(POR_PARTES)) {
+    const hay = (await db.prepare(`SELECT COUNT(*) AS n FROM ${tabla}`).first()).n;
+    cortadas.push(...Array.from({ length: Math.ceil(hay / n) }, (_, i) => `${tabla}|${i}`));
+  }
+  const partes = [...PARTES_FIJAS.map(([k]) => k), ...cursos.map((c) => "evaluaciones|" + c), ...cortadas].filter((k) => !hechas.has(k));
   // Pocas partes por minuto (el plan gratis limita las conexiones por vez); el resto, en los minutos siguientes
   for (const k of partes.slice(0, 6)) {
-    const fija = PARTES_FIJAS.find(([x]) => x === k);
+    const fija = PARTES_FIJAS.find(([x]) => x === k), [tabla, parte] = k.split("|"), por = POR_PARTES[tabla];
     const filas = fija ? (await db.prepare(fija[1]).all()).results
-      : k.startsWith("materiales|") ? (await db.prepare(`SELECT ${COLUMNAS_MAT} FROM materiales ORDER BY creado, id LIMIT ? OFFSET ?`).bind(MAT_POR_PARTE, +k.slice(11) * MAT_POR_PARTE).all()).results
+      : por ? (await db.prepare(`${por[1]()} LIMIT ? OFFSET ?`).bind(por[0], +parte * por[0]).all()).results
       : (await db.prepare("SELECT * FROM evaluaciones WHERE curso = ?").bind(k.slice(13)).all()).results;
     await db.prepare("INSERT INTO respaldo_diario (dia, parte, datos, t) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(dia, parte) DO UPDATE SET datos = ?3, t = ?4")
       .bind(dia, k, JSON.stringify(filas), Date.now()).run();
@@ -963,6 +976,14 @@ async function preparar(db, env) {
     db.prepare("CREATE INDEX IF NOT EXISTS materiales_curso_material ON materiales_curso (material)"),
     db.prepare("CREATE TABLE IF NOT EXISTS drive_carpetas (asignatura TEXT PRIMARY KEY, id TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS drive_pendientes (drive TEXT PRIMARY KEY, accion TEXT NOT NULL, intentos INTEGER NOT NULL DEFAULT 0, sigue INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL)"),
+    // Noticias: el texto y quién aparece en las fotos (los RUT no salen de aquí). Las fotos quedan en el Google Drive del colegio:
+    // uso «foto» = la que eligió quien escribió; «web» y «post» = la imagen ya armada, lo único que ven las familias y el público
+    db.prepare("CREATE TABLE IF NOT EXISTS noticias (id TEXT PRIMARY KEY, diseno TEXT NOT NULL, titulo TEXT NOT NULL DEFAULT '', datos TEXT NOT NULL DEFAULT '{}', texto TEXT NOT NULL DEFAULT '', cursos TEXT NOT NULL DEFAULT '[]', personas TEXT NOT NULL DEFAULT '[]', sin_est INTEGER NOT NULL DEFAULT 0, otros INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT 'borrador', comentario TEXT NOT NULL DEFAULT '', en_app INTEGER NOT NULL DEFAULT 0, en_web INTEGER NOT NULL DEFAULT 0, celulares INTEGER NOT NULL DEFAULT 0, vistas INTEGER NOT NULL DEFAULT 0, autor TEXT NOT NULL, autor_nombre TEXT, aprobo TEXT, aprobo_nombre TEXT, publicada INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, t INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS noticias_estado ON noticias (estado, publicada)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS noticias_autor ON noticias (autor, t)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS noticias_fotos (id TEXT PRIMARY KEY, noticia TEXT NOT NULL, uso TEXT NOT NULL, orden INTEGER NOT NULL DEFAULT 0, drive TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, ancho INTEGER NOT NULL DEFAULT 0, alto INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS noticias_fotos_noticia ON noticias_fotos (noticia, uso, orden)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS autorizacion_imagen (rut TEXT PRIMARY KEY, si INTEGER NOT NULL, por TEXT, t INTEGER NOT NULL)"),
   ]);
   // Columnas que se agregaron después de la primera versión (una sola vez por base de datos)
   const esquema = (await leerEstado(db, "esquema")) || 1;
@@ -986,14 +1007,16 @@ const MODULOS = {
   notas: "Notas", libro: "Pasar al libro de clases", notasAnio: "Notas de todo el año", ordenLista: "Orden de la lista",
   anotaciones: "Anotaciones", entrevistas: "Registro de entrevistas", agenda: "Agenda de pruebas y entregas", borradores: "Guardado automático en el equipo",
   pruebas: "Pruebas y hojas de respuestas (CorrigeYa)", materiales: "Banco de materiales",
-  app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app", appMateriales: "Materiales de estudio en la app",
+  noticias: "Noticias con diseño", webNoticias: "Página pública de noticias",
+  app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app", appMateriales: "Materiales de estudio en la app", appNoticias: "Noticias en la app",
   direccion: "Resumen para directivos",
 };
 // Los de la app (no vienen en el plan «intranet»)
-const MODULOS_APP = ["app", "appNotas", "appEstudiantes", "appAnotaciones", "appMateriales", "direccion"];
-// Al instalar, todo parte encendido menos las anotaciones en la app (el colegio decide si las familias las ven) y el banco
-// de materiales, que tiene dos interruptores: uno para los profesores y otro para que lo vean las familias
-const MODULOS_APAGADOS = ["appAnotaciones", "materiales", "appMateriales"];
+const MODULOS_APP = ["app", "appNotas", "appEstudiantes", "appAnotaciones", "appMateriales", "appNoticias", "direccion"];
+// Al instalar, todo parte encendido menos las anotaciones en la app (el colegio decide si las familias las ven), el banco
+// de materiales, que tiene dos interruptores: uno para los profesores y otro para que lo vean las familias, y las
+// noticias, que tienen tres: la intranet, la app y la página pública
+const MODULOS_APAGADOS = ["appAnotaciones", "materiales", "appMateriales", "noticias", "appNoticias", "webNoticias"];
 // Las variables de este colegio (las pone cada llamada; las usan los datos del colegio)
 let ENV = {};
 const conApp = (env) => String((env || ENV).PLAN || "").trim().toLowerCase() !== "intranet";
@@ -1159,7 +1182,7 @@ async function fechasProfe(db, q, ruta, d) {
 }
 
 /* ---------- Rutas de los profesores ---------- */
-const MODULO_DE_RUTA = [["/curso/evaluaciones", "notas"], ["/curso/anotaciones", "anotaciones"], ["/curso/entrevistas", "entrevistas"], ["/curso/fecha", "agenda"], ["/curso/materiales", "materiales"]];
+const MODULO_DE_RUTA = [["/curso/evaluaciones", "notas"], ["/curso/anotaciones", "anotaciones"], ["/curso/entrevistas", "entrevistas"], ["/curso/fecha", "agenda"], ["/curso/materiales", "materiales"], ["/curso/noticias", "noticias"]];
 async function rutaCurso(db, env, req, url) {
   const d = await req.json().catch(() => ({}));
   const ip = req.headers.get("CF-Connecting-IP") || "?";
@@ -1187,6 +1210,7 @@ async function rutaCurso(db, env, req, url) {
   if (p.startsWith("/curso/anotaciones")) return anotacionesProfe(db, env, q, p, d);
   if (p.startsWith("/curso/entrevistas")) return entrevistasProfe(db, q, p, d);
   if (p === "/curso/materiales" || p.startsWith("/curso/materiales/")) return materialesProfe(db, env, q, p, d);
+  if (p === "/curso/noticias" || p.startsWith("/curso/noticias/")) return noticiasProfe(db, env, q, p, d);
   return { error: "No encontrado", estado: 404 };
 }
 
@@ -1219,14 +1243,16 @@ const COLUMNAS_MAT = "id, titulo, tipo, asignatura, cursos, descripcion, enlace,
 // Una letra cortada por la mitad (medio emoji) echaría a perder el nombre del archivo al descargarlo
 const letrasEnteras = (s) => s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
 const unaLinea = (v, n) => letrasEnteras(String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n));
+const variasLineas = (v, n) => letrasEnteras(String(v == null ? "" : v).replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, n));
 const sinAcentos = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const paraBuscar = (t) => sinAcentos(t).toLowerCase().replace(/[º˚]/g, "°").replace(/\s+/g, " ").trim();
 const listaDe = (s) => { try { const l = JSON.parse(s || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
 
-/* ---------- Datos firmados: el enlace de un archivo y el «boleto» de una subida ---------- */
-async function firmarDatos(db, uso, datos, duracion) {
-  const p = b64url(texto(JSON.stringify({ ...datos, e: Date.now() + duracion })));
-  return p + "." + b64url(await crypto.subtle.sign("HMAC", await llaveCurso(db, uso), texto(p)));
+/* ---------- Datos firmados: el enlace de un archivo o de una foto y el «boleto» de una subida ---------- */
+// (datos.e, si viene, es cuándo vence; llave: la de ese uso, si ya se tiene, para firmar varios de una vez)
+async function firmarDatos(db, uso, datos, duracion, llave) {
+  const p = b64url(texto(JSON.stringify({ e: Date.now() + duracion, ...datos })));
+  return p + "." + b64url(await crypto.subtle.sign("HMAC", llave || (await llaveCurso(db, uso)), texto(p)));
 }
 async function leerFirmados(db, uso, t) {
   try {
@@ -1417,9 +1443,9 @@ async function subirADrive(db, c, f, bytes, inicio, resto) {
   return a.id;
 }
 // Cupo del día: se toma antes de subir (dos subidas a la vez no se lo saltan) y se devuelve si algo falla
-async function tomarCupo(db, k) {
+async function tomarCupo(db, k, tope = MAT_POR_DIA) {
   const r = await db.prepare("INSERT INTO intentos (ip, fallos, hasta) VALUES (?1, 1, 0) ON CONFLICT(ip) DO UPDATE SET fallos = fallos + 1 RETURNING fallos").bind(k).all();
-  if (((r.results || [])[0] || {}).fallos <= MAT_POR_DIA) return true;
+  if (((r.results || [])[0] || {}).fallos <= tope) return true;
   await devolverCupo(db, k);
   return false;
 }
@@ -1428,7 +1454,7 @@ const cupoMat = (correo, cambio) => `${cambio ? "matcambio" : "mat"}|${correo}|$
 const usadosHoy = async (db, correo) => ((await db.prepare("SELECT fallos FROM intentos WHERE ip = ?").bind(cupoMat(correo)).first()) || {}).fallos || 0;
 
 async function limpiarMaterial(db, d, antes) {
-  const titulo = unaLinea(d.titulo, 120), descripcion = letrasEnteras(String(d.descripcion == null ? "" : d.descripcion).replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 600));
+  const titulo = unaLinea(d.titulo, 120), descripcion = variasLineas(d.descripcion, 600);
   if (titulo.length < 3) return { error: "Escribe el título del material.", estado: 400 };
   if (!Object.prototype.hasOwnProperty.call(MAT_TIPOS, String(d.tipo))) return { error: "Elige el tipo de material.", estado: 400 };
   const cat = await catalogoPruebas(db), pedidos = new Set((Array.isArray(d.cursos) ? d.cursos : []).map(String));
@@ -1526,16 +1552,22 @@ async function materialesProfe(db, env, q, ruta, d) {
   try { return await guardarMaterial(db, env, p, x, { id: nuevoIdMat(), enlace: l.enlace }); }
   catch (e) { await devolverCupo(db, k); throw e; }
 }
-// El archivo llega solo en el cuerpo (no en JSON): la sesión y el boleto van en las cabeceras
-async function subirMaterial(db, env, req) {
+// El archivo llega solo en el cuerpo (no en JSON): la sesión y el boleto van en las cabeceras. Esto lo comparten los
+// materiales y las fotos de las noticias. Devuelve { q, b } (quién y su boleto) o el error
+async function abrirSubida(db, req, modulo, uso) {
   const m = /^Sesion\s+(.+)$/.exec(req.headers.get("Authorization") || ""), q = m ? await quienCurso(db, m[1]) : null;
   if (!q) return { error: "La sesión venció o ya no estás en la lista del colegio. Vuelve a entrar.", estado: 401, salir: true };
-  if (!(await moduloActivo(db, "materiales"))) return { error: "Esta parte no está activa en tu colegio.", estado: 403, apagada: true };
+  if (!(await moduloActivo(db, modulo))) return { error: "Esta parte no está activa en tu colegio.", estado: 403, apagada: true };
   if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
-  const b = await leerFirmados(db, "subir-material", req.headers.get("X-Boleto")), yo = q.profe.correo;
-  if (!b || b.u !== yo) return { error: "La subida venció. Toca el botón otra vez.", estado: 400 };
-  const { x, a } = b, largo = +(req.headers.get("Content-Length") || 0);
-  if (!req.body || (largo && largo !== a.bytes)) return { error: "El archivo llegó incompleto. Inténtalo de nuevo.", estado: 400 };
+  const b = await leerFirmados(db, uso, req.headers.get("X-Boleto")), largo = +(req.headers.get("Content-Length") || 0);
+  if (!b || b.u !== q.profe.correo) return { error: "La subida venció. Toca el botón otra vez.", estado: 400 };
+  if (!req.body || (largo && largo !== (b.a || b).bytes)) return { error: "El archivo llegó incompleto. Inténtalo de nuevo.", estado: 400 };
+  return { q, b };
+}
+async function subirMaterial(db, env, req) {
+  const s = await abrirSubida(db, req, "materiales", "subir-material");
+  if (s.error) return s;
+  const { q, b } = s, yo = q.profe.correo, { x, a } = b;
   const fila = await db.prepare("SELECT * FROM materiales WHERE id = ?").bind(b.id).first();
   if (fila && fila.autor === yo && !b.cambia) return { ok: true, id: b.id }; // la misma subida, repetida: ya estaba
   if (b.cambia ? !fila || fila.autor !== yo || !fila.drive : !!fila) return { error: "Ese material ya no está en el banco.", estado: 404 };
@@ -1703,7 +1735,7 @@ async function panelMateriales(db, env, req, url) {
 
 /* ---------- Conectar el Google Drive del colegio (solo «Administración», en /admin/ › «Materiales») ---------- */
 const quienDrive = (db, c) => driveJson(db, c, "/about?fields=user(emailAddress),storageQuota(limit,usage)").then((a) => ({ cuenta: (a.user || {}).emailAddress || "", usado: +(a.storageQuota || {}).usage || 0, total: +(a.storageQuota || {}).limit || 0 }));
-const contarArchivos = (db) => db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM materiales WHERE drive <> ''").first();
+const contarArchivos = (db) => db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM (SELECT bytes FROM materiales WHERE drive <> '' UNION ALL SELECT bytes FROM noticias_fotos WHERE drive <> '')").first();
 async function estadoDrive(db, env, probar) {
   const c = await confDrive(db, env), n = await contarArchivos(db);
   let error = c ? await leerEstado(db, "drive_error") : null, carpeta = c ? await leerEstado(db, "drive_carpeta") : null, quien = null;
@@ -1750,6 +1782,408 @@ async function driveColegio(db, env, ruta, d, yo) {
   return { error: "No encontrado", estado: 404 };
 }
 
+/* ==========================================================
+   Noticias con diseño: lo que pasa en el colegio, en la app, en una página pública y como imagen para Instagram o el mural
+   - El navegador dibuja cada noticia con uno de diez diseños (publico/base/noticias.js) y el nombre, el color y el logo
+     del colegio. Aquí llegan el texto y, si lleva, las fotos ya achicadas.
+   - Los profesores escriben y envían; la dirección (cuentas con «Directivo» o «Administración») corrige, devuelve con un
+     comentario o publica. Queda guardado quién la escribió y quién la aprobó.
+   - Fotos de estudiantes: al poner una foto se marca quién aparece. Si a alguien le falta la autorización de imagen (la
+     anota la administración en /admin/ › «Noticias»), la noticia no se puede enviar ni publicar; si se la quitan después,
+     deja de verse en ese momento. Los RUT no salen de aquí: al navegador va un código, como en el resto de la intranet.
+   - Las fotos quedan en el Google Drive del colegio (la misma conexión del banco de materiales, carpeta «Noticias»). Al
+     publicar, el navegador de quien aprueba guarda la imagen ya armada: es lo único que ven las familias y el público,
+     nunca la foto original. Una noticia sin foto no necesita Drive: la dibuja quien la mira.
+   - Tres interruptores, apagados al inicio: «noticias» (la intranet), «appNoticias» (la app) y «webNoticias» (/noticias/).
+   ========================================================== */
+// Lo que lleva cada diseño, en el orden en que se escribe. pide: lo que no puede faltar; fotos: cuántas acepta
+const NOT_DISENOS = {
+  foto: { campos: ["etiqueta", "titulo", "bajada"], pide: ["titulo"], fotos: 1 }, titular: { campos: ["etiqueta", "titulo", "bajada"], pide: ["titulo"] },
+  dato: { campos: ["etiqueta", "numero", "titulo", "bajada"], pide: ["numero", "titulo"] }, cita: { campos: ["frase", "autor", "cargo"], pide: ["frase", "autor"], fotos: 1 },
+  fecha: { campos: ["titulo", "dia", "hora", "lugar"], pide: ["titulo", "dia"] }, ficha: { campos: ["etiqueta", "titulo", "filas"], pide: ["titulo", "filas"] },
+  galeria: { campos: ["titulo", "bajada"], pide: ["titulo"], fotos: 4 }, felicita: { campos: ["etiqueta", "nombre", "titulo", "curso"], pide: ["nombre", "titulo"], fotos: 1 },
+  aviso: { campos: ["nivel", "titulo", "bajada", "vence"], pide: ["titulo"] }, diario: { campos: ["cabecera", "titulo", "bajada", "otras"], pide: ["titulo"], fotos: 1 },
+};
+// Cada campo: letras como máximo, cómo se nombra si falta y, si va en varias líneas, cuántas
+const NOT_CAMPOS = { etiqueta: [34, "el tema"], titulo: [110, "el título"], bajada: [220, "el texto"], numero: [9, "el número"], frase: [200, "la frase"], autor: [40, "quién lo dijo"], cargo: [44, "el cargo"], hora: [14, "la hora"], lugar: [48, "el lugar"],
+  nombre: [44, "el nombre"], curso: [30, "el curso"], vence: [48, "hasta cuándo vale"], cabecera: [26, "el nombre del diario"], dia: [10, "el día"], nivel: [10, "el tipo de aviso"], filas: [420, "los datos", 7], otras: [260, "las otras noticias", 3] };
+const NOT_TEXTO = 3000, NOT_PAGINA = 12, NOT_SIN_PUBLICAR = 40, NOT_FOTO_MAX = 4 * 1024 * 1024, NOT_SUBIDAS = 80, NOT_EN_APP = 30, NOT_POR_HOJA = 18, FOTO_DURA = 6 * 3600e3;
+// La página pública muestra las noticias de los últimos dos años: las fotos de estudiantes no se quedan ahí para siempre
+const NOT_EN_WEB = 730 * 864e5;
+const SIN_DRIVE_FOTO = { error: "Por ahora no se pueden subir fotos: falta conectar el Google Drive del colegio. Mientras tanto, usa un diseño sin foto.", estado: 503, sinDrive: true };
+const NOT_CAMBIO = { error: "Esta noticia cambió mientras la tenías abierta. Ábrela de nuevo para ver lo último.", estado: 409, cambio: true };
+const noticiasEnApp = (mo) => !!(mo.noticias && mo.app && mo.appNoticias), noticiasEnWeb = (mo) => !!(mo.noticias && mo.webNoticias);
+const esDirectiva = (p) => !!(p.admin || p.directivo);
+const listaY = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`);
+const leerDatos = (s) => { try { const o = JSON.parse(s || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
+const varias = (v, n, lineas) => variasLineas(v, n).split("\n").map((l) => l.trim()).filter(Boolean).slice(0, lineas).join("\n");
+const esDia = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !isNaN(new Date(v + "T12:00:00Z")) && new Date(v + "T12:00:00Z").toISOString().slice(0, 10) === v;
+const diaChile = (t) => new Intl.DateTimeFormat("sv", { timeZone: "America/Santiago" }).format(new Date(t));
+const fechaNoticia = (t) => { const [y, m, d] = diaChile(t).split("-").map(Number); return `${d} de ${MESES_TXT[m - 1]} de ${y}`; };
+// El título con que sale en las listas y en la notificación
+const tituloNoticia = (dis, x) => (dis === "cita" ? (x.frase ? `«${x.frase}»` : "") : dis === "felicita" ? [x.nombre, x.titulo].filter(Boolean).join(": ") : dis === "dato" ? [x.numero, x.titulo].filter(Boolean).join(" · ") : x.titulo || "");
+// Lo demás que dice la imagen, en líneas: así también se puede leer, buscar y escuchar
+function lineasNoticia(dis, x) {
+  const l = dis === "cita" ? [[x.autor, x.cargo].filter(Boolean).join(", ")] : dis === "fecha" ? [x.dia ? diaTexto(x.dia).replace(/^./, (c) => c.toUpperCase()) + ` de ${x.dia.slice(0, 4)}` + (x.hora ? `, ${x.hora}` : "") : "", x.lugar]
+    : dis === "ficha" ? String(x.filas || "").split("\n") : dis === "diario" ? [x.bajada, ...String(x.otras || "").split("\n")] : dis === "felicita" ? [x.curso] : [x.bajada, x.vence];
+  return l.filter(Boolean);
+}
+function limpiarNoticia(d, cursosHay) {
+  const diseno = String(d.diseno || ""), dis = Object.prototype.hasOwnProperty.call(NOT_DISENOS, diseno) ? NOT_DISENOS[diseno] : null, x = d.datos && typeof d.datos === "object" ? d.datos : {}, datos = {};
+  if (!dis) return { error: "Elige un diseño.", estado: 400 };
+  for (const k of dis.campos) {
+    const [n, , lineas] = NOT_CAMPOS[k];
+    datos[k] = k === "dia" ? (esDia(x.dia) ? x.dia : "") : k === "nivel" ? (["cambio", "urgente"].includes(x.nivel) ? x.nivel : "info") : lineas ? varias(x[k], n, lineas) : unaLinea(x[k], n);
+  }
+  // Encuadre: el punto de la foto que no puede quedar cortado
+  const cerca = (v, si) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.round(Math.min(1, Math.max(0, +v)) * 1000) / 1000 : si);
+  if (dis.fotos === 1 && x.enc) Object.assign(datos, { enc: 1, fx: cerca(x.fx, .5), fy: cerca(x.fy, .42) });
+  const texto = variasLineas(d.texto, NOT_TEXTO), pedidos = new Set((Array.isArray(d.cursos) ? d.cursos : []).map(String));
+  if (PARECE_TOKEN.test(JSON.stringify(datos)) || PARECE_TOKEN.test(texto)) return { error: "El texto parece incluir una clave. No se guardó.", estado: 400 };
+  const cursos = cursosHay.filter((c) => pedidos.has(c));
+  // Sin cursos es para todo el colegio: si venían y ninguno sirve, no se puede tomar como «todos»
+  if (pedidos.size && !cursos.length) return { error: "Los cursos elegidos ya no están en la lista del colegio. Elígelos de nuevo.", estado: 400 };
+  return { diseno, datos, texto, cursos, titulo: tituloNoticia(diseno, datos).slice(0, 220), fotos: dis.fotos || 0 };
+}
+function limpiarFoto(f) {
+  const bytes = Math.round(+(f && f.bytes)), lado = (v) => Math.min(6000, Math.max(1, Math.round(+v) || 1));
+  if (!(bytes > 0)) return { error: "Falta una foto: elígela de nuevo.", estado: 400 };
+  if (bytes > NOT_FOTO_MAX) return { error: "La foto pesa demasiado. Prueba con otra.", estado: 413 };
+  return { bytes, ancho: lado(f.ancho), alto: lado(f.alto) };
+}
+
+/* ---------- Fotos y quién aparece ---------- */
+async function fotosDeNoticias(db, ids) {
+  const m = new Map(ids.map((id) => [id, []]));
+  if (ids.length) (await db.prepare("SELECT * FROM noticias_fotos WHERE noticia IN (SELECT value FROM json_each(?)) ORDER BY uso, orden, t").bind(JSON.stringify(ids)).all()).results.forEach((f) => m.get(f.noticia).push(f));
+  return m;
+}
+// Los marcados en unas noticias: RUT → { nombre, corto, curso, si } (si: con autorización de imagen)
+async function gentesDeNoticias(db, filas) {
+  const ruts = [...new Set(filas.flatMap((n) => listaDe(n.personas)))];
+  return new Map(!ruts.length ? [] : (await db.prepare("SELECT v.value AS rut, e.nombre, e.correo, e.curso, COALESCE(a.si, 0) AS si FROM json_each(?) v LEFT JOIN estudiantes e ON e.rut = v.value LEFT JOIN autorizacion_imagen a ON a.rut = v.value").bind(JSON.stringify(ruts)).all()).results
+    .map((x) => [x.rut, { nombre: nombreBonito(x.nombre) || "Alguien que ya no está en la lista", corto: x.nombre ? nombreLista(x.nombre, x.correo).corto : "", curso: x.curso || "", si: !!x.si }]));
+}
+// { curso: [códigos] } → RUT, solo de los cursos permitidos (los profesores, los suyos; la dirección, todos)
+async function rutsMarcados(db, personas, permitidos) {
+  const out = [];
+  for (const [curso, codigos] of Object.entries(personas && typeof personas === "object" && !Array.isArray(personas) ? personas : {})) {
+    if (!permitidos.includes(curso) || !Array.isArray(codigos) || !codigos.length) continue;
+    const quiere = new Set(codigos.map(String));
+    for (const [rut, id] of await idsIntranet(db, (await db.prepare("SELECT rut FROM estudiantes WHERE curso = ?").bind(curso).all()).results.map((r) => r.rut))) if (quiere.has(id)) out.push(rut);
+  }
+  return out;
+}
+// Lo que falta para enviarla o publicarla. k «otros»: lo completa la dirección, así que no impide enviarla
+function faltasNoticia(n, fotos, gente) {
+  const dis = NOT_DISENOS[n.diseno] || NOT_DISENOS.titular, x = leerDatos(n.datos), mal = [], falta = dis.pide.filter((k) => !x[k]);
+  if (falta.length) mal.push({ k: "campos", t: `Falta ${listaY(falta.map((k) => NOT_CAMPOS[k][1]))}.` });
+  if (!dis.fotos) return mal;
+  const hay = fotos.filter((f) => f.uso === "foto" && f.drive).length, marcados = listaDe(n.personas);
+  if (hay < Math.min(2, dis.fotos)) { mal.push({ k: "foto", t: dis.fotos > 1 ? "La galería necesita al menos dos fotos." : "Falta la foto." }); return mal; }
+  if (!marcados.length && !n.sin_est && !n.otros) mal.push({ k: "personas", t: "Falta marcar quién aparece en la foto." });
+  const sin = marcados.map((r) => gente.get(r)).filter((g) => g && !g.si);
+  if (sin.length) mal.push({ k: "imagen", t: `${listaY(sin.map((g) => `${g.corto || g.nombre}${g.curso ? ` (${g.curso})` : ""}`))} no ${sin.length === 1 ? "tiene" : "tienen"} autorización de imagen. Usa otra foto o pide que la administración del colegio la anote.` });
+  if (n.otros) mal.push({ k: "otros", t: "Falta marcar a los estudiantes de otros cursos: lo hace la dirección." });
+  return mal;
+}
+// El enlace de una imagen dura entre 6 y 12 horas y es el mismo durante 6: así el navegador no la baja cada vez (el de la foto
+// original, entre 1 y 2). El permiso se vuelve a revisar al abrirla. r: «x» quien la escribió o la dirección, «p» un profesor,
+// «f» una familia (con su curso)
+const enlaceFoto = async (db, llave, f, quien) => { const dura = f.uso === "foto" ? 3600e3 : FOTO_DURA; return `/foto/${await firmarDatos(db, "foto", { f: f.id, ...quien, e: (Math.floor(Date.now() / dura) + 2) * dura }, 0, llave)}`; };
+// Las noticias como las recibe la intranet. Lo de adentro (quién aparece, la foto original, el comentario) solo va a quien la escribió y a la dirección
+async function verNoticias(db, filas, { yo, directiva, mios }) {
+  const llave = await llaveCurso(db, "foto"), fotos = await fotosDeNoticias(db, filas.map((n) => n.id)), gente = await gentesDeNoticias(db, filas.filter((n) => directiva || n.autor === yo)), ids = await idsIntranet(db, [...gente.keys()]), out = [];
+  for (const n of filas) {
+    const mia = n.autor === yo, dentro = mia || directiva, l = (fotos.get(n.id) || []).filter((f) => f.drive), una = (uso) => l.find((f) => f.uso === uso), link = (f) => (f ? enlaceFoto(db, llave, f, { r: dentro ? "x" : "p" }) : "");
+    const datos = leerDatos(n.datos), v = { id: n.id, t: n.t, diseno: n.diseno, titulo: n.titulo || "Noticia sin título", datos, lineas: lineasNoticia(n.diseno, datos), texto: n.texto, cursos: listaDe(n.cursos), estado: n.estado, publicada: n.publicada || 0,
+      autor: nombreBonito(n.autor_nombre || ""), mia, app: !!n.en_app, web: !!n.en_web, imagen: await link(una("post")), imagenWeb: await link(una("web")) };
+    if (n.estado === "publicada") v.aprobo = nombreBonito(n.aprobo_nombre || "");
+    if (dentro) {
+      const marcados = listaDe(n.personas), suyos = marcados.filter((r) => directiva || mios.includes(gente.get(r).curso));
+      Object.assign(v, { comentario: n.comentario, reviso: n.comentario ? nombreBonito(n.aprobo_nombre || "") : "", vistas: n.vistas, celulares: n.celulares, sinEst: !!n.sin_est, otros: !!n.otros, faltas: faltasNoticia(n, l, gente),
+        personas: suyos.map((r) => ({ id: ids.get(r), ...gente.get(r) })), ajenos: marcados.length - suyos.length, fotos: await Promise.all(l.filter((f) => f.uso === "foto").map(async (f) => ({ id: f.id, url: await link(f), ancho: f.ancho, alto: f.alto }))) });
+    }
+    out.push(v);
+  }
+  return out;
+}
+// Para el menú: cuántas esperan a la dirección y cuántas me devolvieron
+const cuentaNoticias = async (db, yo) => { const n = (await db.prepare("SELECT SUM(estado = 'propuesta') AS revisar, SUM(autor = ?1 AND estado = 'devuelta') AS devueltas, SUM(autor = ?1) AS mias, SUM(estado = 'publicada') AS publicadas FROM noticias").bind(yo).first()) || {}; return { revisar: n.revisar || 0, devueltas: n.devueltas || 0, mias: n.mias || 0, publicadas: n.publicadas || 0 }; };
+// Saca unas fotos de una noticia; las que alcanzaron a llegar a Drive van a su papelera (en el minuto siguiente)
+const quitarFotos = (db, l) => l.flatMap((f) => [db.prepare("DELETE FROM noticias_fotos WHERE id = ?").bind(f.id), ...(f.drive ? [pendienteDrive(db, f.drive, "borrar")] : [])]);
+
+/* ---------- Escribir, revisar y publicar ---------- */
+async function noticiasProfe(db, env, q, ruta, d) {
+  const p = q.profe, yo = p.correo, directiva = esDirectiva(p), mo = (await cargarColegio(db, env)).modulos, todos = await cursosIntranet(db);
+  const mios = directiva ? todos : [...new Set([...p.cursos, ...[...(await jefesDe(db, await anioLista(db)))].filter(([, j]) => j.correo === yo).map(([c]) => c)])], quien = { yo, directiva, mios };
+  if (ruta === "/curso/noticias") {
+    const ver = d.ver === "publicadas" || (d.ver === "revisar" && directiva) ? d.ver : "mias", pagina = Math.max(0, Math.min(500, Math.floor(+d.pagina) || 0));
+    const [donde, orden] = ver === "mias" ? ["autor = ?1", "t DESC"] : ver === "revisar" ? ["?1 = ?1 AND estado IN ('propuesta', 'devuelta')", "estado = 'devuelta', t"] : [`?1 = ?1 AND estado IN ('publicada'${directiva ? ", 'retirada'" : ""})`, "publicada DESC"];
+    const filas = (await db.prepare(`SELECT * FROM noticias WHERE ${donde} ORDER BY ${orden}, id LIMIT ?2 OFFSET ?3`).bind(yo, NOT_PAGINA + 1, pagina * NOT_PAGINA).all()).results;
+    return { ver, pagina, mas: filas.length > NOT_PAGINA, noticias: await verNoticias(db, filas.slice(0, NOT_PAGINA), quien), n: await cuentaNoticias(db, yo), cursos: todos, mios, directiva, drive: !!(await confDrive(db, env)), app: noticiasEnApp(mo), web: noticiasEnWeb(mo) };
+  }
+  // La lista de un curso para marcar quién aparece: con un código y si tiene autorización, sin RUT
+  if (ruta === "/curso/noticias/curso") {
+    const curso = String(d.curso || "");
+    if (!mios.includes(curso)) return { error: "Ese curso no está entre los tuyos.", estado: 403 };
+    const { est } = await estudiantesEnOrden(db, await anioLista(db), curso), ids = await idsIntranet(db, est.map((e) => e.rut));
+    const si = new Set((await db.prepare("SELECT a.rut FROM autorizacion_imagen a JOIN estudiantes e ON e.rut = a.rut WHERE e.curso = ? AND a.si = 1").bind(curso).all()).results.map((x) => x.rut));
+    return { curso, estudiantes: est.map((e) => ({ id: ids.get(e.rut), nombre: e.nombre, corto: e.corto, si: si.has(e.rut) })) };
+  }
+  const n = d.id ? await db.prepare("SELECT * FROM noticias WHERE id = ?").bind(String(d.id).slice(0, 40)).first() : null, mia = !!n && n.autor === yo;
+  if (d.id && !(n && (mia || (directiva && n.estado !== "borrador") || n.estado === "publicada"))) return { error: "Esa noticia ya no está.", estado: 404 };
+  if (ruta === "/curso/noticias/una") return n ? { noticia: (await verNoticias(db, [n], quien))[0] } : { error: "Falta la noticia.", estado: 400 };
+  if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
+  if (ruta !== "/curso/noticias/guardar" && !n) return { error: "Falta la noticia.", estado: 400 };
+  if (n && !directiva && !mia) return { error: `Esta noticia es de ${nombreBonito(n.autor_nombre) || "otra persona"}: solo la cambian quien la escribió y la dirección.`, estado: 403 };
+  if (n && !directiva && n.estado === "publicada") return { error: "Ya está publicada: pide a la dirección que la corrija o la quite.", estado: 403 };
+  if (n && +d.t !== n.t) return NOT_CAMBIO;
+  // (siempre avanza: si dos cambios caen en el mismo instante, el segundo se nota)
+  const t = Math.max(Date.now(), n ? n.t + 1 : 0), cual = n ? `«${n.titulo || "Sin título"}», de ${n.autor_nombre || n.autor}` : "", de = n ? listaDe(n.cursos)[0] || "" : "";
+  const pasar = async (accion, sql, ...a) => { await guardarAntes(db, "noticias", n.id, de, accion, n, yo); return (await db.prepare(`UPDATE noticias SET ${sql}, t = ? WHERE id = ? AND t = ?`).bind(...a, t, n.id, n.t).run()).meta.changes; };
+
+  if (ruta === "/curso/noticias/guardar") {
+    const x = limpiarNoticia(d, todos);
+    if (x.error) return x;
+    if (!n && (await db.prepare("SELECT COUNT(*) AS n FROM noticias WHERE autor = ? AND estado <> 'publicada'").bind(yo).first()).n >= NOT_SIN_PUBLICAR) return { error: `Tienes ${NOT_SIN_PUBLICAR} noticias sin publicar. Borra las que ya no sirvan para escribir otra.`, estado: 400 };
+    const antes = n ? (await fotosDeNoticias(db, [n.id])).get(n.id) : [], quedan = [], nuevas = [];
+    for (const [orden, f] of (Array.isArray(d.fotos) ? d.fotos : []).slice(0, x.fotos).entries()) {
+      const ya = f && f.id ? antes.find((y) => y.id === f.id && y.uso === "foto" && y.drive) : null;
+      if (ya) { quedan.push({ ...ya, orden }); continue; }
+      const a = limpiarFoto(f);
+      if (a.error) return a;
+      nuevas.push({ ...a, orden, id: nuevoIdMat() });
+    }
+    if (nuevas.length && !(await confDrive(db, env))) return SIN_DRIVE_FOTO;
+    // Quién aparece. Un profesor marca a los de sus cursos; a los de otros los marca la dirección, y lo que marcó se conserva mientras siga alguna de esas fotos
+    const conFoto = quedan.length + nuevas.length > 0, sinEst = conFoto && !!d.sinEst; let personas = [];
+    if (conFoto && !sinEst) {
+      const gente = quedan.length ? await gentesDeNoticias(db, [n]) : new Map();
+      personas = [...new Set([...(await rutsMarcados(db, d.personas, mios)), ...[...gente].filter(([, g]) => !mios.includes(g.curso)).map(([r]) => r)])];
+    }
+    const id = n ? n.id : nuevoIdMat(), ops = [], autor = p.nombre || yo;
+    // Lo que corrige la dirección queda por publicar (también lo ya publicado: deja de verse mientras se corrige); una noticia retirada que retoma su autor vuelve a ser borrador
+    const estado = !n || n.estado === "borrador" ? "borrador" : directiva ? "propuesta" : n.estado === "retirada" ? "borrador" : n.estado;
+    const v = [x.diseno, x.titulo, JSON.stringify(x.datos), x.texto, JSON.stringify(x.cursos), JSON.stringify(personas), sinEst ? 1 : 0, conFoto && !sinEst && d.otros ? 1 : 0, estado];
+    if (n) {
+      await guardarAntes(db, "noticias", id, de, "cambiar", n, yo);
+      ops.push(db.prepare(`UPDATE noticias SET diseno = ?, titulo = ?, datos = ?, texto = ?, cursos = ?, personas = ?, sin_est = ?, otros = ?, estado = ?, t = ?${mia ? ", autor_nombre = ?" : ""} WHERE id = ?`).bind(...v, t, ...(mia ? [autor] : []), id));
+      // Se van las fotos que ya no usa y las imágenes armadas (se arman otra vez al publicar)
+      ops.push(...quitarFotos(db, antes.filter((f) => !quedan.some((y) => y.id === f.id))), ...quedan.map((f) => db.prepare("UPDATE noticias_fotos SET orden = ? WHERE id = ?").bind(f.orden, f.id)));
+    } else ops.push(db.prepare("INSERT INTO noticias (diseno, titulo, datos, texto, cursos, personas, sin_est, otros, estado, id, autor, autor_nombre, creado, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(...v, id, yo, autor, t, t));
+    nuevas.forEach((f) => ops.push(db.prepare("INSERT INTO noticias_fotos (id, noticia, uso, orden, bytes, ancho, alto, t) VALUES (?, ?, 'foto', ?, ?, ?, ?, ?)").bind(f.id, id, f.orden, f.bytes, f.ancho, f.alto, t)));
+    await db.batch(ops);
+    return { ok: true, id, t, boletos: await Promise.all(nuevas.map(async (f) => ({ orden: f.orden, boleto: await firmarDatos(db, "subir-foto", { u: yo, f: f.id, bytes: f.bytes }, DURACION_BOLETO) }))) };
+  }
+  const fotos = (await fotosDeNoticias(db, [n.id])).get(n.id), faltas = () => gentesDeNoticias(db, [n]).then((g) => faltasNoticia(n, fotos, g)), frena = (l) => (l.length ? { error: l.map((f) => f.t).join(" "), faltas: l, estado: 400 } : null);
+  if (ruta === "/curso/noticias/enviar") {
+    if (!mia || !["borrador", "devuelta", "retirada"].includes(n.estado)) return { error: "Esta noticia ya se envió.", estado: 400 };
+    const mal = frena((await faltas()).filter((f) => f.k !== "otros"));
+    if (mal) return mal;
+    if (!(await pasar("enviar", "estado = 'propuesta', comentario = '', aprobo = '', aprobo_nombre = ''"))) return NOT_CAMBIO;
+    return { ok: true, id: n.id, t };
+  }
+  if (ruta === "/curso/noticias/borrar") {
+    await guardarAntes(db, "noticias", n.id, de, "borrar", n, yo);
+    await db.batch([db.prepare("DELETE FROM noticias WHERE id = ?").bind(n.id), ...quitarFotos(db, fotos)]);
+    if (directiva) await registrar(db, yo, "noticia borrada", cual);
+    return { ok: true };
+  }
+  if (!directiva) return { error: "Las noticias las publica la dirección.", estado: 403 };
+  if (ruta === "/curso/noticias/devolver") {
+    const comentario = variasLineas(d.comentario, 400);
+    if (n.estado !== "propuesta") return { error: "Esta noticia no está por revisar.", estado: 400 };
+    if (comentario.length < 3) return { error: "Escribe qué hay que cambiar.", estado: 400 };
+    if (!(await pasar("devolver", "estado = 'devuelta', comentario = ?, aprobo = ?, aprobo_nombre = ?", comentario, yo, p.nombre || yo))) return NOT_CAMBIO;
+    await registrar(db, yo, "noticia devuelta", cual);
+    return { ok: true };
+  }
+  // Las imágenes ya armadas: las dibuja el navegador de quien publica y quedan en Drive
+  if (ruta === "/curso/noticias/imagenes") {
+    if (!(await confDrive(db, env))) return SIN_DRIVE_FOTO;
+    const l = [];
+    for (const uso of ["web", "post"]) {
+      const f = limpiarFoto((d.imagenes || {})[uso]);
+      if (f.error) return f;
+      l.push({ ...f, uso, id: nuevoIdMat() });
+    }
+    await db.batch(l.map((f) => db.prepare("INSERT INTO noticias_fotos (id, noticia, uso, bytes, ancho, alto, t) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(f.id, n.id, f.uso, f.bytes, f.ancho, f.alto, t)));
+    return { ok: true, boletos: await Promise.all(l.map(async (f) => ({ uso: f.uso, boleto: await firmarDatos(db, "subir-foto", { u: yo, f: f.id, bytes: f.bytes }, DURACION_BOLETO) }))) };
+  }
+  if (ruta === "/curso/noticias/publicar") {
+    const mal = frena(await faltas()), app = !!d.app && noticiasEnApp(mo), web = !!d.web && noticiasEnWeb(mo);
+    if (mal) return mal;
+    if (NOT_DISENOS[n.diseno].fotos && !["web", "post"].every((uso) => fotos.some((f) => f.uso === uso && f.drive))) return { error: "Falta guardar la imagen de la noticia. Toca «Publicar» otra vez.", estado: 400 };
+    const publicada = n.publicada || t;
+    if (!(await pasar("publicar", "estado = 'publicada', comentario = '', aprobo = ?, aprobo_nombre = ?, en_app = ?, en_web = ?, publicada = ?", yo, p.nombre || yo, app ? 1 : 0, web ? 1 : 0, publicada))) return NOT_CAMBIO;
+    await registrar(db, yo, "noticia publicada", `${cual}${app || web ? ` (${listaY([...(app ? ["app"] : []), ...(web ? ["página pública"] : [])])})` : ""}`);
+    let celulares = 0;
+    if (app && d.avisar) {
+      const eps = await endpointsDeCursos(db, listaDe(n.cursos)), cuerpo = lineasNoticia(n.diseno, leerDatos(n.datos)).join(" · ") || n.texto || "Mírala en la app.";
+      await encolarMensajes(db, eps.map((ep) => [ep, n.titulo.slice(0, 120), cuerpo.replace(/\s+/g, " ").slice(0, 200)]), "/app/#noticias");
+      celulares = eps.length;
+      await db.prepare("UPDATE noticias SET celulares = ? WHERE id = ?").bind(celulares, n.id).run();
+    }
+    return { ok: true, app, web, celulares };
+  }
+  if (ruta === "/curso/noticias/retirar") {
+    if (n.estado !== "publicada") return { error: "Esta noticia no está publicada.", estado: 400 };
+    if (!(await pasar("retirar", "estado = 'retirada', comentario = ''"))) return NOT_CAMBIO;
+    await registrar(db, yo, "noticia retirada", cual);
+    return { ok: true };
+  }
+  return { error: "No encontrado", estado: 404 };
+}
+// Una foto (o la imagen armada) llega sola en el cuerpo, ya achicada por el navegador
+async function subirFoto(db, env, req) {
+  const s = await abrirSubida(db, req, "noticias", "subir-foto");
+  if (s.error) return s;
+  const { q, b } = s, yo = q.profe.correo, f = await db.prepare("SELECT f.*, n.titulo, n.autor, n.autor_nombre FROM noticias_fotos f JOIN noticias n ON n.id = f.noticia WHERE f.id = ?").bind(b.f).first();
+  if (!f || (f.autor !== yo && !esDirectiva(q.profe))) return { error: "Esa noticia ya no está.", estado: 404 };
+  const listo = async () => ({ ok: true, foto: { id: f.id, orden: f.orden, url: await enlaceFoto(db, null, f, { r: "x" }), ancho: f.ancho, alto: f.alto } });
+  if (f.drive) return listo(); // la misma subida, repetida: ya estaba
+  const c = await confDrive(db, env), k = `not|${yo}|${hoyChile()}`;
+  if (!c) return SIN_DRIVE_FOTO;
+  if (!(await tomarCupo(db, k, NOT_SUBIDAS))) return { error: "Hoy ya subiste muchas fotos. Mañana puedes seguir.", estado: 429 };
+  let drive = "", guardada = false;
+  try {
+    const lector = req.body.getReader(), inicio = await primerosBytes(lector, Math.min(1024, b.bytes)), mal = !esDeVerdad("jpg", inicio) ? "Ese archivo no es una foto JPG, o está dañado. Elige otra."
+      // La intranet las guarda limpias; una foto directa del celular puede traer el lugar donde se tomó
+      : String.fromCharCode(...inicio.slice(0, 1024)).includes("Exif\0") ? "Esa foto trae datos del celular (por ejemplo, el lugar). Elígela desde la intranet, que los saca sola." : "";
+    if (mal) { await lector.cancel().catch(() => null); return { error: mal, estado: 400 }; }
+    lector.releaseLock();
+    drive = await subirADrive(db, c, { titulo: (f.titulo || "Noticia") + (f.uso === "foto" ? ` (foto ${f.orden + 1})` : f.uso === "web" ? " (imagen web)" : " (imagen)"), autor_nombre: f.autor_nombre || "", asignatura: "Noticias", ext: "jpg" }, b.bytes, inicio, req.body);
+    guardada = !!(await db.prepare("UPDATE noticias_fotos SET drive = ? WHERE id = ? AND drive = ''").bind(drive, f.id).run()).meta.changes;
+    if (!guardada) return { error: "Esa noticia ya no está.", estado: 404 };
+    // La imagen armada reemplaza a la anterior
+    if (f.uso !== "foto") {
+      const fuera = quitarFotos(db, (await db.prepare("SELECT id, drive FROM noticias_fotos WHERE noticia = ? AND uso = ? AND id <> ?").bind(f.noticia, f.uso, f.id).all()).results);
+      if (fuera.length) await db.batch(fuera); // D1 no acepta un lote vacío
+    }
+    return await listo();
+  } catch (e) { return await falloDrive(db, e); }
+  finally { if (!guardada) { await devolverCupo(db, k); if (drive) await pendienteDrive(db, drive, "borrar").run().catch(() => null); } }
+}
+
+/* ---------- Mostrar una foto ---------- */
+// Una copia queda en la memoria de Cloudflare más cercana (si la hay): no se le pide a Google cada vez. Antes de usarla siempre se revisa el permiso
+async function responderFoto(db, env, req, ctx, f, guardar) {
+  const h = { ...CABECERAS, "Content-Type": "image/jpeg", "Cache-Control": guardar, "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox" };
+  if (req.method === "HEAD") return new Response(null, { headers: { ...h, "Content-Length": String(f.bytes) } });
+  const memoria = typeof caches === "object" && caches && caches.default ? caches.default : null, llave = `https://fotos.intranet.invalid/${f.id}`;
+  try {
+    const copia = memoria ? await memoria.match(llave).catch(() => null) : null;
+    let b = copia ? await copia.arrayBuffer() : null;
+    if (!b) {
+      const c = await confDrive(db, env);
+      if (!c) return new Response("No disponible", { status: 503, headers: CABECERAS });
+      b = await (await driveApi(db, c, `/files/${encodeURIComponent(f.drive)}?alt=media`)).arrayBuffer();
+      if (memoria) { const g = memoria.put(llave, new Response(b.slice(0), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } })).catch(() => null); if (ctx && ctx.waitUntil) ctx.waitUntil(g); else await g; }
+    }
+    return new Response(b, { headers: h });
+  } catch (e) { const x = await falloDrive(db, e); return new Response("No disponible", { status: x.estado, headers: CABECERAS }); }
+}
+const SIN_FOTO = () => new Response("No disponible", { status: 404, headers: { ...CABECERAS, "Cache-Control": "no-store" } });
+async function abrirFoto(db, env, req, url, ctx) {
+  const t = env.SUSPENDIDO === "1" ? null : await leerFirmados(db, "foto", url.pathname.split("/")[2]);
+  if (!t || !["GET", "HEAD"].includes(req.method)) return SIN_FOTO();
+  const f = await db.prepare("SELECT f.*, n.estado, n.en_app, n.cursos FROM noticias_fotos f JOIN noticias n ON n.id = f.noticia WHERE f.id = ? AND f.drive <> ''").bind(String(t.f)).first(), mo = (await cargarColegio(db, env)).modulos;
+  const puede = !!f && (t.r === "x" ? mo.noticias : f.estado === "publicada" && f.uso !== "foto" && (t.r === "p" ? mo.noticias : t.r === "f" && noticiasEnApp(mo) && !!f.en_app && (!listaDe(f.cursos).length || listaDe(f.cursos).includes(t.c))));
+  return puede ? responderFoto(db, env, req, ctx, f, f.uso === "foto" ? "private, max-age=3600" : "private, max-age=21600") : SIN_FOTO();
+}
+
+/* ---------- Familias ---------- */
+const DEL_CURSO = "(n.cursos = '[]' OR EXISTS (SELECT 1 FROM json_each(n.cursos) WHERE value = ?1))";
+async function noticiasFamilia(db, curso) {
+  const filas = (await db.prepare(`SELECT n.* FROM noticias n WHERE n.estado = 'publicada' AND n.en_app = 1 AND n.publicada > ?2 AND ${DEL_CURSO} ORDER BY n.publicada DESC LIMIT ?3`).bind(curso, Date.now() - 365 * 864e5, NOT_EN_APP).all()).results;
+  const fotos = await fotosDeNoticias(db, filas.map((n) => n.id)), llave = await llaveCurso(db, "foto");
+  return Promise.all(filas.map(async (n) => {
+    const f = fotos.get(n.id).find((x) => x.uso === "post" && x.drive), datos = leerDatos(n.datos);
+    return { id: n.id, titulo: n.titulo, lineas: lineasNoticia(n.diseno, datos), texto: n.texto, t: n.publicada, ...(f ? { imagen: await enlaceFoto(db, llave, f, { r: "f", c: curso }) } : { diseno: n.diseno, datos }) };
+  }));
+}
+// La app avisa, una vez, cuáles se vieron en un celular
+async function vistasNoticias(db, curso, d) {
+  const ids = (Array.isArray(d.ids) ? d.ids : []).map(String).slice(0, NOT_EN_APP);
+  if (ids.length) await db.prepare(`UPDATE noticias AS n SET vistas = vistas + 1 WHERE n.estado = 'publicada' AND n.en_app = 1 AND ${DEL_CURSO} AND n.id IN (SELECT value FROM json_each(?2))`).bind(curso, JSON.stringify(ids)).run();
+  return { ok: true };
+}
+
+/* ---------- Página pública (/noticias/) ---------- */
+const escHtml = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function paginaNoticias(db, env, req, url, ctx) {
+  const col = await cargarColegio(db, env), p = url.pathname, abierta = noticiasEnWeb(col.modulos) && env.SUSPENDIDO !== "1", imagen = /^\/noticias\/imagen\/([A-Za-z0-9_-]{8,40})\.jpg$/.exec(p), una = /^\/noticias\/([A-Za-z0-9_-]{8,40})\/?$/.exec(p);
+  const A_LA_VISTA = "n.estado = 'publicada' AND n.en_web = 1 AND n.publicada > ?1", desde = Date.now() - NOT_EN_WEB;
+  if (!["GET", "HEAD"].includes(req.method)) return new Response("Usa GET.", { status: 405, headers: CABECERAS });
+  if (p === "/noticias") return new Response(null, { status: 301, headers: { ...CABECERAS, Location: "/noticias/" } });
+  if (imagen) {
+    const f = abierta ? await db.prepare(`SELECT f.* FROM noticias_fotos f JOIN noticias n ON n.id = f.noticia WHERE f.id = ?2 AND f.uso <> 'foto' AND f.drive <> '' AND ${A_LA_VISTA}`).bind(desde, imagen[1]).first() : null;
+    return f ? responderFoto(db, env, req, ctx, f, "public, max-age=600") : SIN_FOTO();
+  }
+  const logo = col.logo ? "/logo?v=" + (await huellaCorta(col.logo)) : "";
+  const hoja = ({ titulo, cuerpo, descripcion = `Lo que pasa en ${col.nombre}.`, foto = null, estado = 200 }) => new Response(req.method === "HEAD" ? null : `<!doctype html>
+<html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(titulo)}</title><meta name="description" content="${escHtml(descripcion)}"><meta name="theme-color" content="${col.color}">
+<meta property="og:type" content="${una ? "article" : "website"}"><meta property="og:site_name" content="${escHtml(col.nombre)}"><meta property="og:title" content="${escHtml(titulo)}"><meta property="og:description" content="${escHtml(descripcion)}">${estado === 200 ? `<meta property="og:url" content="${escHtml(url.origin + p)}">` : ""}${foto ? `
+<meta property="og:image" content="${url.origin}/noticias/imagen/${foto.id}.jpg"><meta property="og:image:width" content="${foto.ancho}"><meta property="og:image:height" content="${foto.alto}"><meta name="twitter:card" content="summary_large_image">` : ""}
+<link rel="icon" href="/icono/192.png"><link rel="stylesheet" href="/base/pagina-noticias.css?v=1"><style>:root{--color:${col.color}}</style></head>
+<body data-colegio="${escHtml(JSON.stringify({ nombre: col.nombre, color: col.color, logo }))}"><a class="pn-saltar" href="#noticias">Ir al contenido</a><header class="pn-cab"><a href="/noticias/">${logo ? `<img src="${logo}" alt="" width="56" height="56">` : ""}<span>${escHtml(col.nombre)}</span></a></header>
+<main id="noticias">${cuerpo}</main><footer class="pn-pie">${escHtml(col.nombre)}</footer>${/<canvas/.test(cuerpo) ? '<script src="/base/noticias.js?v=1"></script><script src="/base/pagina-noticias.js?v=1"></script>' : ""}</body></html>`,
+    { status: estado, headers: { ...CABECERAS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": estado === 200 ? "public, max-age=60" : "no-store", "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
+  const nada = (t, x) => hoja({ titulo: t, estado: 404, cuerpo: `<div class="pn-nada"><h1>${t}</h1><p>${x}</p></div>` });
+  if (!abierta) return nada("Esta página no está disponible", "El colegio todavía no publica noticias aquí.");
+  // La imagen ya armada; si la noticia no la tiene (es sin foto y no hay Drive), la dibuja el navegador
+  const dibujo = (n, l, grande) => {
+    const de = (uso) => l.find((f) => f.uso === uso && f.drive), w = de("web"), s = de("post"), alt = escHtml([n.titulo, ...lineasNoticia(n.diseno, leerDatos(n.datos))].join(". ").slice(0, 400));
+    if (!w) return `<canvas width="1200" height="630" role="img" aria-label="${alt}" data-n="${escHtml(JSON.stringify({ diseno: n.diseno, datos: leerDatos(n.datos) }))}"></canvas>`;
+    const img = `<img src="/noticias/imagen/${w.id}.jpg" width="${w.ancho}" height="${w.alto}" alt="${grande ? alt : ""}"${grande ? "" : ' loading="lazy"'}>`;
+    return grande && s ? `<picture><source media="(max-width: 640px)" srcset="/noticias/imagen/${s.id}.jpg" width="${s.ancho}" height="${s.alto}">${img}</picture>` : img;
+  };
+  if (una) {
+    const n = await db.prepare(`SELECT n.* FROM noticias n WHERE n.id = ?2 AND ${A_LA_VISTA}`).bind(desde, una[1]).first();
+    if (!n) return nada("Esta noticia ya no está", '<a href="/noticias/">Ver todas las noticias</a>');
+    const l = (await fotosDeNoticias(db, [n.id])).get(n.id), lineas = lineasNoticia(n.diseno, leerDatos(n.datos)), parrafos = n.texto ? n.texto.split(/\n{2,}/) : [];
+    return hoja({ titulo: n.titulo, descripcion: (lineas.join(" ") || n.texto || col.nombre).replace(/\s+/g, " ").slice(0, 200), foto: l.find((f) => f.uso === "web" && f.drive) || null,
+      cuerpo: `<article class="pn-una"><p class="pn-volver"><a href="/noticias/">Todas las noticias</a></p>${dibujo(n, l, true)}<h1>${escHtml(n.titulo)}</h1><p class="pn-fecha"><time datetime="${diaChile(n.publicada)}">${fechaNoticia(n.publicada)}</time></p>${lineas.map((x) => `<p class="pn-dato">${escHtml(x)}</p>`).join("")}${parrafos.map((x) => `<p>${escHtml(x).replace(/\n/g, "<br>")}</p>`).join("")}</article>` });
+  }
+  if (p !== "/noticias/") return nada("No encontramos esa página", '<a href="/noticias/">Ver todas las noticias</a>');
+  const pag = Math.max(1, Math.min(500, Math.floor(+url.searchParams.get("p")) || 1)), filas = (await db.prepare(`SELECT n.* FROM noticias n WHERE ${A_LA_VISTA} ORDER BY n.publicada DESC, n.id LIMIT ?2 OFFSET ?3`).bind(desde, NOT_POR_HOJA + 1, (pag - 1) * NOT_POR_HOJA).all()).results;
+  const fotos = await fotosDeNoticias(db, filas.map((n) => n.id));
+  return hoja({ titulo: `Noticias de ${col.nombre}`, cuerpo: `<h1>Noticias</h1>${filas.length ? `<ul class="pn-lista${pag === 1 ? " pn-lista--primera" : ""}">${filas.slice(0, NOT_POR_HOJA).map((n) => `<li><a href="/noticias/${n.id}">${dibujo(n, fotos.get(n.id))}<h2>${escHtml(n.titulo)}</h2><p class="pn-fecha"><time datetime="${diaChile(n.publicada)}">${fechaNoticia(n.publicada)}</time></p></a></li>`).join("")}</ul>` : '<p class="pn-vacio">Todavía no hay noticias publicadas.</p>'}${pag > 1 || filas.length > NOT_POR_HOJA
+    ? `<nav class="pn-paginas" aria-label="Más noticias">${pag > 1 ? `<a href="/noticias/${pag > 2 ? `?p=${pag - 1}` : ""}">Más nuevas</a>` : ""}${filas.length > NOT_POR_HOJA ? `<a href="/noticias/?p=${pag + 1}">Más antiguas</a>` : ""}</nav>` : ""}` });
+}
+
+/* ---------- Autorizaciones de imagen (solo «Administración», en /admin/ › «Noticias») ---------- */
+// Cambia la autorización de unos estudiantes: { RUT: true, false o null (sin registro) }. Si alguien deja de tenerla, lo publicado con su foto se quita
+async function guardarImagen(db, lista, yo) {
+  const t = Date.now(), l = [...lista], ops = l.map(([rut, si]) => (si == null ? db.prepare("DELETE FROM autorizacion_imagen WHERE rut = ?").bind(rut)
+    : db.prepare("INSERT INTO autorizacion_imagen (rut, si, por, t) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(rut) DO UPDATE SET si = ?2, por = ?3, t = ?4 WHERE si <> ?2").bind(rut, si ? 1 : 0, yo, t)));
+  for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
+  const sin = l.filter(([, si]) => !si).map(([r]) => r), fuera = !sin.length ? [] : (await db.prepare("SELECT n.* FROM noticias n WHERE n.estado = 'publicada' AND EXISTS (SELECT 1 FROM json_each(n.personas) p WHERE p.value IN (SELECT value FROM json_each(?)))").bind(JSON.stringify(sin)).all()).results;
+  for (const n of fuera) {
+    await guardarAntes(db, "noticias", n.id, listaDe(n.cursos)[0], "retirar", n, yo);
+    await db.prepare("UPDATE noticias SET estado = 'retirada', comentario = ?, aprobo = ?, aprobo_nombre = 'La intranet', t = ? WHERE id = ?").bind("Se quitó sola: alguien que aparece en la foto ya no tiene autorización de imagen.", yo, Math.max(t, n.t + 1), n.id).run();
+    await registrar(db, yo, "noticia retirada", `«${n.titulo}»: sin autorización de imagen`);
+  }
+  return fuera.map((n) => n.titulo || "Sin título");
+}
+async function imagenColegio(db, ruta, d, yo) {
+  if (ruta === "/colegio/imagen/guardar") {
+    const hay = new Set((await db.prepare("SELECT rut FROM estudiantes").all()).results.map((x) => x.rut)), lista = Object.entries(d.lista && typeof d.lista === "object" ? d.lista : {}).filter(([r]) => hay.has(r));
+    if (!lista.length) return { error: "No hay cambios para guardar.", estado: 400 };
+    const retiradas = await guardarImagen(db, lista, yo);
+    await registrar(db, yo, "autorización de imagen", `${limpiarCurso(d.curso)}: ${lista.length} ${lista.length === 1 ? "estudiante" : "estudiantes"}`);
+    return { ok: true, retiradas, ...(await imagenColegio(db, "/colegio/imagen", d, yo)) };
+  }
+  if (ruta !== "/colegio/imagen") return { error: "No encontrado", estado: 404 };
+  const de = new Map((await db.prepare("SELECT e.curso, COUNT(*) AS n, SUM(CASE WHEN a.si = 1 THEN 1 ELSE 0 END) AS si, SUM(CASE WHEN a.si = 0 THEN 1 ELSE 0 END) AS no FROM estudiantes e LEFT JOIN autorizacion_imagen a ON a.rut = e.rut GROUP BY e.curso").all()).results.map((x) => [x.curso, x]));
+  const curso = limpiarCurso(d.curso), out = { cursos: (await cursosIntranet(db)).filter((c) => de.has(c)).map((c) => ({ curso: c, n: de.get(c).n, si: de.get(c).si || 0, no: de.get(c).no || 0 })), noticias: await cuentaNoticias(db, yo) };
+  if (!de.has(curso)) return out;
+  const { est } = await estudiantesEnOrden(db, await anioLista(db), curso), a = new Map((await db.prepare("SELECT a.rut, a.si, a.t FROM autorizacion_imagen a JOIN estudiantes e ON e.rut = a.rut WHERE e.curso = ?").bind(curso).all()).results.map((x) => [x.rut, x]));
+  return { ...out, curso, estudiantes: est.map((e) => ({ rut: e.rut, nombre: e.nombre, si: a.has(e.rut) ? !!a.get(e.rut).si : null, t: a.has(e.rut) ? a.get(e.rut).t : 0 })) };
+}
+
 /* ---------- Administración del colegio (/admin/) ----------
    La usan las cuentas de profesores con «Administración» (la primera se crea sola al instalar). Cada cambio queda en
    registro_admin. Los estudiantes se cargan con su RUT, que nunca vuelve al navegador de los profesores. */
@@ -1774,7 +2208,7 @@ async function adminColegio(db, env, req, url) {
     const cat = await catalogoPruebas(db);
     return { anio, yo, version: VERSION, colegio: col, ajustes: { pesoProceso: aj.pesoProceso, segundoSemestre: aj.segundoSemestre }, faltas: await leerFaltas(db), faltasPropias: Array.isArray(await leerEstado(db, "faltas")),
       modulos: MODULOS, modulosApp: MODULOS_APP, planApp: conApp(env), asignaturasBase: ASIGNATURAS_BASE, correoListo: !!(env.CORREO_URL && env.CORREO_CLAVE),
-      iconos: !!(await leerEstado(db, "iconos")), driveListo: !!(await confDrive(db, env)), driveError: !!(await leerEstado(db, "drive_error")),
+      iconos: !!(await leerEstado(db, "iconos")), driveListo: !!(await confDrive(db, env)), driveError: !!(await leerEstado(db, "drive_error")), ...(col.modulos.noticias ? { conImagen: (await db.prepare("SELECT COUNT(*) AS n FROM autorizacion_imagen a JOIN estudiantes e ON e.rut = a.rut").first()).n } : {}),
       cursos: cat.map((c) => ({ curso: c.curso, estudiantes: (est.find((e) => e.curso === c.curso) || {}).n || 0, asignaturas: c.asignaturas.map((a) => a.nombre), jefe: jefes.has(c.curso) ? jefes.get(c.curso).correo : "" })),
       profesores: profes,
       respaldo: await leerEstado(db, "respaldo_diario") };
@@ -1809,7 +2243,8 @@ async function adminColegio(db, env, req, url) {
     const filas = (await db.prepare("SELECT rut, nombre, correo, curso FROM estudiantes WHERE curso = ? ORDER BY nombre").bind(curso).all()).results;
     return { curso, estudiantes: filas.map((e) => ({ ...e, ...nombreLista(e.nombre, e.correo) })).sort((a, b) => a.orden.localeCompare(b.orden, "es")).map(({ orden, corto, ...e }) => e) };
   }
-  // Cargar estudiantes (Excel o CSV ya leído en el navegador): { filas: [{ rut, nombre, curso, correo }], reemplazar }.
+  // Cargar estudiantes (Excel o CSV ya leído en el navegador): { filas: [{ rut, nombre, curso, correo, imagen }], reemplazar }.
+  // imagen (opcional): true o false, si la familia autorizó usar su imagen. Sin nada, se deja como estaba.
   // «reemplazar»: en los cursos que vienen, sale de la lista quien no viene (sus notas y anotaciones se conservan).
   if (ruta === "/colegio/estudiantes/importar") {
     const filas = Array.isArray(d.filas) ? d.filas.slice(0, MAX_IMPORTAR + 1) : [];
@@ -1824,9 +2259,10 @@ async function adminColegio(db, env, req, url) {
       if (!curso) return malas.push({ fila, motivo: "Falta el curso" });
       if (x.correo && !correo) return malas.push({ fila, motivo: "Correo no válido" });
       if (buenas.has(rut)) return malas.push({ fila, motivo: `RUT repetido (${rut})` });
-      buenas.set(rut, { rut, nombre, curso, correo });
+      buenas.set(rut, { rut, nombre, curso, correo, imagen: typeof x.imagen === "boolean" ? x.imagen : null });
     });
-    if (!d.guardar) return { revisar: true, buenas: buenas.size, malas, cursos: [...new Set([...buenas.values()].map((e) => e.curso))] };
+    const imagen = [...buenas.values()].filter((e) => e.imagen !== null).map((e) => [e.rut, e.imagen]);
+    if (!d.guardar) return { revisar: true, buenas: buenas.size, malas, cursos: [...new Set([...buenas.values()].map((e) => e.curso))], imagen: imagen.length };
     const ops = [...buenas.values()].map((e) => db.prepare("INSERT INTO estudiantes (rut, nombre, curso, correo) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(rut) DO UPDATE SET nombre = ?2, curso = ?3, correo = COALESCE(?4, correo)").bind(e.rut, e.nombre, e.curso, e.correo));
     let salen = 0;
     if (d.reemplazar) {
@@ -1836,8 +2272,8 @@ async function adminColegio(db, env, req, url) {
       antes.forEach((r) => ops.push(db.prepare("DELETE FROM estudiantes WHERE rut = ?").bind(r)));
     }
     for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
-    await registrar(db, yo, "estudiantes", `${buenas.size} cargados, ${salen} salen`);
-    return { ok: true, guardados: buenas.size, salen, malas };
+    await registrar(db, yo, "estudiantes", `${buenas.size} cargados, ${salen} salen${imagen.length ? `, ${imagen.length} con autorización de imagen anotada` : ""}`);
+    return { ok: true, guardados: buenas.size, salen, malas, retiradas: imagen.length ? await guardarImagen(db, imagen, yo) : [] };
   }
   if (ruta === "/colegio/estudiantes/guardar") {
     const rut = normalizarRut(d.rut), nombre = limpiarNombre(d.nombre), curso = limpiarCurso(d.curso), correo = d.correo ? normalizarCorreo(d.correo) : null;
@@ -1919,11 +2355,12 @@ async function adminColegio(db, env, req, url) {
   }
   // Copia completa de los datos del colegio (para guardarla en el computador). Incluye RUT: es solo para la administración.
   if (ruta === "/colegio/respaldo") {
-    const tablas = ["estudiantes", "jefaturas", "apoyos", "salas", "orden_lista", "anotaciones", "entrevistas", "evaluaciones", "fechas_curso", "avisos"];
+    const tablas = ["estudiantes", "jefaturas", "apoyos", "salas", "orden_lista", "anotaciones", "entrevistas", "evaluaciones", "fechas_curso", "avisos", "autorizacion_imagen"];
     const out = { producto: PRODUCTO, version: VERSION, fecha: new Date().toISOString(), colegio: await cargarColegio(db, env, true), ajustes: await cargarAjustes(db, true), faltas: await leerFaltas(db),
       profesores: (await db.prepare("SELECT correo, nombre, cursos, asignaturas, admin, directivo FROM profesores").all()).results };
     for (const t of tablas) out[t] = (await db.prepare(`SELECT * FROM ${t}`).all()).results;
-    out.materiales = (await db.prepare(`SELECT ${COLUMNAS_MAT} FROM materiales`).all()).results; // los archivos están en el Google Drive del colegio
+    // (los archivos de los materiales y las fotos de las noticias están en el Google Drive del colegio)
+    for (const [t, [, sql]] of Object.entries(POR_PARTES)) out[t] = (await db.prepare(sql()).all()).results;
     await registrar(db, yo, "respaldo", "descargado");
     return out;
   }
@@ -1931,6 +2368,7 @@ async function adminColegio(db, env, req, url) {
     return { registro: (await db.prepare("SELECT correo, accion, detalle, t FROM registro_admin ORDER BY t DESC LIMIT 200").all()).results };
   }
   if (ruta === "/colegio/materiales/drive" || ruta.startsWith("/colegio/materiales/drive/")) return driveColegio(db, env, ruta, d, yo);
+  if (ruta === "/colegio/imagen" || ruta.startsWith("/colegio/imagen/")) return imagenColegio(db, ruta, d, yo);
   // App de las familias: cuántas familias entraron y tienen notificaciones, por curso
   if (ruta === "/colegio/app") return estadoAppColegio(db);
   // Códigos de acceso de un curso: los que faltan se crean solos (para imprimir las hojas)
@@ -2103,7 +2541,7 @@ async function avisosDeCurso(db, curso) {
 }
 async function datosFamilia(db, f) {
   const col = await cargarColegio(db), mo = col.modulos, anio = await anioLista(db), aj = await cargarAjustes(db), e = f.est;
-  const ver = { notas: !!(mo.notas && mo.appNotas), agenda: !!mo.agenda, anotaciones: !!(mo.anotaciones && mo.appAnotaciones), materiales: !!mo.appMateriales };
+  const ver = { notas: !!(mo.notas && mo.appNotas), agenda: !!mo.agenda, anotaciones: !!(mo.anotaciones && mo.appAnotaciones), materiales: !!mo.appMateriales, noticias: noticiasEnApp(mo) };
   const j = (await jefesDe(db, anio)).get(e.curso);
   const out = { ...resumenEstudiante(e, f.rol), anio, hoy: hoyChile(), ver, jefe: j ? nombreBonito(j.nombre) : "" };
   if (ver.notas) {
@@ -2133,6 +2571,7 @@ async function datosFamilia(db, f) {
       .map((a) => { const fx = a.falta ? JSON.parse(a.falta) : {}; return { g: a.gravedad, c: a.codigo, corto: fx.corto || "", texto: fx.texto || "", asig: a.asignatura || "", t: a.t }; });
   }
   if (ver.materiales) out.materiales = await materialesFamilia(db, e.curso);
+  if (ver.noticias) out.noticias = await noticiasFamilia(db, e.curso);
   out.avisos = await avisosDeCurso(db, e.curso);
   return out;
 }
@@ -2186,6 +2625,7 @@ async function rutaFamilia(db, env, req, url) {
     if (f.datos.e - Date.now() < DURACION_FAMILIA - 30 * 864e5) r.nuevaSesion = await sesionFamilia(db, f.rut, f.rol, f.datos.v);
     return r;
   }
+  if (ruta === "/familia/noticias/vistas") return noticiasEnApp(mo) ? vistasNoticias(db, f.est.curso, d) : { error: "Las noticias no están activas en la app.", estado: 403 };
   if (ruta === "/familia/material") return mo.appMateriales ? abrirMaterialFamilia(db, env, f.est, d) : { error: "Los materiales de estudio no están activos en la app.", estado: 403 };
   return { error: "No encontrado", estado: 404 };
 }
@@ -2528,12 +2968,15 @@ async function tareas(db, cuando) {
       db.prepare("DELETE FROM cola_push WHERE t < ?").bind(Date.now() - 3 * 864e5),
       db.prepare("DELETE FROM avisos_eval WHERE t < ?").bind(Date.now() - 3 * 864e5),
       db.prepare("DELETE FROM avisos WHERE t < ?").bind(Date.now() - 730 * 864e5),
-      db.prepare("DELETE FROM intentos WHERE (ip LIKE 'app|%' OR ip LIKE 'apprut|%' OR ip LIKE 'prueba|%' OR ip LIKE 'mat|%' OR ip LIKE 'matcambio|%') AND ip NOT LIKE ? AND hasta < ?").bind("%|" + hoyChile(), Date.now()),
+      db.prepare("DELETE FROM intentos WHERE (ip LIKE 'app|%' OR ip LIKE 'apprut|%' OR ip LIKE 'prueba|%' OR ip LIKE 'mat|%' OR ip LIKE 'matcambio|%' OR ip LIKE 'not|%') AND ip NOT LIKE ? AND hasta < ?").bind("%|" + hoyChile(), Date.now()),
       db.prepare("DELETE FROM historial_docente WHERE t < ?").bind(Date.now() - 120 * 864e5),
       db.prepare("DELETE FROM pines WHERE t < ?").bind(Date.now() - 400 * 864e5),
       db.prepare("DELETE FROM envios_codigo WHERE t < ?").bind(Date.now() - 864e5),
       db.prepare("DELETE FROM codigos WHERE vence < ?").bind(Date.now() - 864e5),
       db.prepare("DELETE FROM registro_admin WHERE t < ?").bind(Date.now() - 730 * 864e5),
+      // Fotos que nunca llegaron a subirse, y autorizaciones de imagen de quienes ya no están en el colegio
+      db.prepare("DELETE FROM noticias_fotos WHERE drive = '' AND t < ?").bind(Date.now() - 2 * 864e5),
+      db.prepare("DELETE FROM autorizacion_imagen WHERE t < ? AND rut NOT IN (SELECT rut FROM estudiantes)").bind(Date.now() - 730 * 864e5),
     ]).catch(() => null);
   }
 }
@@ -2550,8 +2993,8 @@ export default {
     const origen = o && env.ORIGEN_PRUEBAS && o === env.ORIGEN_PRUEBAS ? o : "";
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: origen ? { "Access-Control-Allow-Origin": origen, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", Vary: "Origin" } : {} });
     const icono = /^\/icono\/(180|192|512)\.png$/.exec(url.pathname);
-    const archivo = url.pathname.startsWith("/archivo/");
-    const api = ["/config", "/logo", "/estado", "/app/manifest.webmanifest"].includes(url.pathname) || !!icono || archivo || /^\/(curso|colegio|panel|familia|direccion|push)\//.test(url.pathname);
+    const archivo = url.pathname.startsWith("/archivo/"), foto = url.pathname.startsWith("/foto/"), noticias = url.pathname === "/noticias" || url.pathname.startsWith("/noticias/");
+    const api = ["/config", "/logo", "/estado", "/app/manifest.webmanifest"].includes(url.pathname) || !!icono || archivo || foto || noticias || /^\/(curso|colegio|panel|familia|direccion|push)\//.test(url.pathname);
     if (!api) {
       if (env.ASSETS) return env.ASSETS.fetch(req);
       return new Response("No encontrado", { status: 404 });
@@ -2564,7 +3007,7 @@ export default {
       if (url.pathname === "/estado") {
         const mo = (await cargarColegio(db, env)).modulos;
         return respuesta({ ok: true, version: VERSION, suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()),
-          app: !!mo.app, plan: conApp(env) ? "completo" : "intranet", materiales: !!mo.materiales, drive: (await confDrive(db, env)) ? ((await leerEstado(db, "drive_error")) ? "error" : true) : false }, origen);
+          app: !!mo.app, plan: conApp(env) ? "completo" : "intranet", materiales: !!mo.materiales, noticias: !!mo.noticias, drive: (await confDrive(db, env)) ? ((await leerEstado(db, "drive_error")) ? "error" : true) : false }, origen);
       }
       if (url.pathname === "/app/manifest.webmanifest") return new Response(JSON.stringify(await manifiestoApp(db, env)), { headers: { ...CABECERAS, "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-cache" } });
       if (icono) return iconoApp(db, env, req, icono[1]);
@@ -2576,6 +3019,8 @@ export default {
         return new Response(Uint8Array.from(atob(m[2]), (x) => x.charCodeAt(0)), { headers: { ...CABECERAS, "Content-Type": m[1], "Cache-Control": "public, max-age=86400" } });
       }
       if (archivo) return await abrirArchivo(db, env, req, url);
+      if (foto) return await abrirFoto(db, env, req, url, ctx);
+      if (noticias) return await paginaNoticias(db, env, req, url, ctx);
       if (req.method !== "POST") return respuesta({ error: "Usa POST." }, origen, 405);
       // Servicio suspendido (variable SUSPENDIDO = "1"): solo se puede entrar y descargar el respaldo del colegio
       if (env.SUSPENDIDO === "1" && !RUTAS_SUSPENDIDO.includes(url.pathname))
@@ -2583,6 +3028,7 @@ export default {
       let r;
       HAY_ENVIOS = false;
       if (url.pathname === "/curso/materiales/subir") r = await subirMaterial(db, env, req);
+      else if (url.pathname === "/curso/noticias/subir") r = await subirFoto(db, env, req);
       else if (url.pathname.startsWith("/curso/")) r = await rutaCurso(db, env, req, url);
       else if (url.pathname.startsWith("/familia/")) r = await rutaFamilia(db, env, req, url);
       else if (url.pathname.startsWith("/direccion/")) r = await rutaDireccion(db, req, url);

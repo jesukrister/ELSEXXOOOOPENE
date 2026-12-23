@@ -56,6 +56,7 @@ jobs:
           node --no-warnings pruebas/api.test.mjs
           node --no-warnings pruebas/app.test.mjs
           node --no-warnings pruebas/materiales.test.mjs
+          node --no-warnings pruebas/noticias.test.mjs
       - name: Instalar
         id: instalar
         run: node scripts/nuevo-colegio.mjs

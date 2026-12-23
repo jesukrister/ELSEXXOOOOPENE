@@ -1,0 +1,50 @@
+/* Página pública de noticias (/noticias/), la que ve cualquier persona sin entrar a nada. La arma el servidor; aquí está
+   su aspecto: fondo blanco, letra Archivo (del propio sitio) y el color del colegio solo en los detalles, porque puede
+   ser cualquiera y no siempre se leería sobre blanco. */
+@font-face { font-family: "Archivo"; src: url("fuentes/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+* { box-sizing: border-box; }
+html { font-size: 18px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: #fff; color: #16181d; font: 400 1rem/1.6 "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, p { margin: 0; }
+a { color: inherit; }
+img, canvas { display: block; width: 100%; height: auto; border-radius: 8px; background: #e8ebef; box-shadow: 0 0 0 1px rgba(16, 24, 40, .1); }
+canvas { aspect-ratio: 1200 / 630; }
+:where(a):focus-visible { outline: 3px solid #16181d; outline-offset: 4px; border-radius: 4px; }
+.pn-saltar { position: absolute; left: -999px; top: 8px; z-index: 5; padding: .6rem 1rem; border-radius: 8px; background: #16181d; color: #fff; }
+.pn-saltar:focus { left: 8px; }
+.pn-cab { border-top: 6px solid var(--color); border-bottom: 1px solid #e2e5ea; }
+.pn-cab a, main { width: 100%; max-width: 1120px; margin: 0 auto; padding-left: 1.25rem; padding-right: 1.25rem; }
+.pn-cab a { display: flex; align-items: center; gap: .85rem; min-height: 80px; padding-top: .7rem; padding-bottom: .7rem; text-decoration: none; font-weight: 700; font-size: 1.1rem; line-height: 1.25; }
+.pn-cab img { flex: none; width: 52px; height: 52px; border-radius: 6px; background: none; box-shadow: none; object-fit: contain; }
+main { flex: 1 0 auto; padding-top: clamp(1.8rem, 5vw, 3.2rem); padding-bottom: 4rem; }
+h1 { font-size: clamp(2rem, 5.4vw, 3rem); font-weight: 800; font-stretch: 92%; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.pn-fecha { color: #5b6270; font-size: .92rem; }
+
+/* La lista: la primera, más grande */
+.pn-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 2.4rem 1.8rem; margin: 1.8rem 0 0; padding: 0; list-style: none; }
+.pn-lista li { min-width: 0; }
+.pn-lista a { display: grid; gap: .3rem; text-decoration: none; }
+.pn-lista h2 { margin-top: .65rem; font-size: 1.22rem; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+.pn-lista a:hover h2 { text-decoration: underline; text-decoration-color: var(--color); text-decoration-thickness: .12em; text-underline-offset: .18em; }
+@media (min-width: 800px) {
+  .pn-lista--primera li:first-child { grid-column: 1 / -1; }
+  .pn-lista--primera li:first-child a { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: 1fr auto auto 1fr; gap: 0 2.2rem; }
+  .pn-lista--primera li:first-child :is(img, canvas) { grid-row: 1 / -1; }
+  .pn-lista--primera li:first-child h2 { grid-row: 2; margin: 0 0 .6rem; font-size: 2rem; font-weight: 800; font-stretch: 94%; line-height: 1.12; letter-spacing: -.018em; }
+  .pn-lista--primera li:first-child .pn-fecha { grid-row: 3; }
+}
+.pn-vacio { margin-top: 1.5rem; color: #5b6270; }
+.pn-paginas { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid #e2e5ea; }
+.pn-paginas a, .pn-volver a, .pn-nada a { font-weight: 650; text-decoration-color: var(--color); text-decoration-thickness: .12em; text-underline-offset: .22em; }
+.pn-paginas a:last-child:not(:first-child) { margin-left: auto; }
+
+/* Una noticia */
+.pn-una { max-width: 46rem; margin: 0 auto; display: grid; gap: 1rem; overflow-wrap: anywhere; }
+.pn-una h1 { margin-top: .8rem; }
+.pn-dato { font-size: 1.16rem; line-height: 1.5; color: #3a404c; }
+.pn-una .pn-fecha + .pn-dato { margin-top: .4rem; }
+.pn-dato + .pn-dato { margin-top: -.6rem; }
+.pn-nada { max-width: 34rem; display: grid; gap: 1rem; }
+.pn-pie { padding: 1.6rem max(1.25rem, calc((100% - 1120px) / 2 + 1.25rem)) 2.2rem; color: #5b6270; font-size: .92rem; border-top: 1px solid #e2e5ea; }
+@media (max-width: 640px) { html { font-size: 17px; } .pn-una :is(img, canvas) { border-radius: 6px; } }
+@media print { .pn-saltar, .pn-volver, .pn-paginas { display: none; } }

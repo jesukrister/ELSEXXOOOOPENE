@@ -103,6 +103,11 @@ export function pdfDePrueba(titulo, lineas = [], relleno = 0) {
   s += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map((n) => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size ${obj.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
   return Buffer.from(s, "latin1");
 }
+// Una foto JPG de un punto, con relleno al final (los visores no lo miran). «antes»: algo que venga al principio, como los datos de un celular
+export function jpgDePrueba(relleno = 0, antes = "") {
+  const b = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64"), a = Buffer.from(antes, "latin1");
+  return Buffer.concat([b.subarray(0, 2), ...(a.length ? [Buffer.from([0xff, 0xe1, (a.length + 2) >> 8, (a.length + 2) & 255]), a] : []), b.subarray(2), Buffer.alloc(relleno, 7)]);
+}
 // Un ZIP con un solo archivo adentro: así empiezan de verdad los .docx, .pptx, .xlsx y los de OpenDocument
 export function zipDePrueba(nombre = "[Content_Types].xml", texto = "<Types/>") {
   const n = Buffer.from(nombre), d = Buffer.from(texto);

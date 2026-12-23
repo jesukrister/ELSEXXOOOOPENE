@@ -21,6 +21,7 @@ se acuerda lo siguiente.
    - agenda de evaluaciones;
    - guardado automático;
    - banco de materiales: los profesores comparten sus guías, lecturas y presentaciones y, si el Colegio lo activa, los estudiantes las ven en la App. Los archivos se guardan en la cuenta de Google Drive del Colegio;
+   - noticias: los profesores las escriben con diseños listos y el equipo directivo las revisa y publica en la intranet y, si el Colegio lo activa, en la App y en una página pública. Las fotos se guardan en la cuenta de Google Drive del Colegio;
    - administración del colegio;
    - App del colegio (solo en el plan «Intranet + App»): los apoderados y, si el Colegio lo permite, los estudiantes ven las notas, la agenda del curso, los avisos del colegio y, si el Colegio lo activa, las anotaciones graves y gravísimas; reciben notificaciones en el celular. Los directivos ven un resumen de los cursos y publican avisos.
 3. El Servicio es una herramienta de apoyo. **No reemplaza el libro de clases oficial** ni los sistemas que exige el Ministerio de Educación. El Colegio sigue siendo responsable de registrar en ellos la información oficial.
@@ -65,6 +66,7 @@ se acuerda lo siguiente.
 5. En el plan «Intranet + App»: entregar a cada familia su código de acceso de forma personal (por ejemplo, en la reunión de apoderados), cambiar el código cuando una familia lo pierda o cuando un apoderado deje de serlo, y revisar antes de publicarlos que los avisos no incluyan datos personales de otros estudiantes.
 
 6. Si usa el banco de materiales: conectar una cuenta de Google del Colegio y mantenerla activa y con espacio, y pedir a sus profesores que suban solo material de estudio que se pueda compartir, sin datos de estudiantes.
+7. Si usa las noticias: tener la autorización de imagen de cada estudiante que aparece en una foto, mantener al día ese registro en la administración y revisar cada noticia antes de publicarla.
 
 ## 6. Falta de pago y suspensión
 
@@ -85,7 +87,7 @@ se acuerda lo siguiente.
 2. Cuando el contrato termina, por cualquier motivo:
    - El Colegio puede **descargar sus datos** durante [30] días en un archivo completo y legible (JSON). Si lo pide, el Proveedor se lo entrega también en planillas.
    - Pasado ese plazo, el Proveedor **borra la base de datos del Colegio y sus copias** dentro de [30] días y lo confirma por escrito.
-   - Los archivos del banco de materiales siguen en la cuenta de Google Drive del Colegio.
+   - Los archivos del banco de materiales y las fotos de las noticias siguen en la cuenta de Google Drive del Colegio.
 3. No se devuelven los meses ya pagados, salvo que el contrato termine por incumplimiento del Proveedor.
 
 ## 9. Responsabilidad

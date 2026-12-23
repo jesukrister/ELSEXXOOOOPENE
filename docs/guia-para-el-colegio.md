@@ -29,13 +29,14 @@ En **Inicio** verás la lista «Para dejar lista la intranet». Cada paso queda 
 
 Sube un Excel o CSV con una fila de títulos. Las columnas pueden ir en cualquier orden:
 
-| RUT | Nombre | Curso | Correo (opcional) |
-|---|---|---|---|
-| 12.345.678-9 | Rojas Díaz, Ana María | 7° básico A | |
+| RUT | Nombre | Curso | Correo (opcional) | Autoriza imagen (opcional) |
+|---|---|---|---|---|
+| 12.345.678-9 | Rojas Díaz, Ana María | 7° básico A | | sí |
 
 - **El nombre:** escríbelo como «Apellidos, Nombres», con coma. Así la lista queda por apellido y en la sala aparece «Ana Rojas».
 - **Columnas separadas:** también sirven, con títulos como Nombres, Apellido paterno y Apellido materno.
 - **Antes de guardar:** el sistema muestra cuántos estudiantes están bien y qué filas tienen problemas, por ejemplo un RUT mal escrito.
+- **«Autoriza imagen»** (sí o no) sirve solo si usan las noticias: anota si su apoderado o apoderada autorizó publicar fotos donde aparece.
 - **Para actualizar un curso:** sube la lista nueva y marca «sacar de la lista a quien no viene». Las notas y anotaciones de quien sale se conservan.
 - **Para cambiar a un estudiante de curso:** usa «Cambiar» o súbelo de nuevo con el curso nuevo.
 
@@ -112,9 +113,31 @@ Mientras no esté conectado, los profesores solo pueden compartir enlaces (YouTu
 
 **Cuida lo que se sube:** el banco no es para listas, notas ni informes de estudiantes. Y comparte solo lo que hicieron en el colegio o lo que se puede compartir.
 
-## 8. Respaldo
+## 8. Noticias
 
-- **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas. Del banco de materiales trae la lista; los archivos están en el Google Drive del colegio.
+Los profesores cuentan lo que pasa en sus cursos con uno de diez diseños, y dirección revisa antes de publicar. Cada noticia sale con el nombre, el color y el logo del colegio. **Viene apagado.**
+
+**Para encenderlo**, abre la pestaña **Noticias**. Hay tres interruptores:
+- **En la intranet, para escribirlas.** Aparece «Noticias» en el menú. Con solo este ya se pueden descargar las imágenes para Instagram, el mural o un correo.
+- **En la app, para estudiantes y apoderados.** Ven las de todo el colegio y las de su curso.
+- **En una página pública.** Está en la dirección de la intranet, terminada en `/noticias/`. La puede ver cualquiera, sin entrar a nada. No sale en Google, pero el enlace se puede compartir.
+
+**Para usar fotos**, conecta el Google Drive del colegio en la pestaña «Materiales» (sección 7). Es la misma conexión del banco. Sin eso, funcionan los diseños sin foto: titular, dato, fecha, ficha y aviso.
+
+**Anota las autorizaciones de imagen.** En la misma pestaña, abre cada curso y marca «Sí» o «No» según lo que firmó cada apoderado o apoderada. También puedes subirlo en «Estudiantes», con la columna «Autoriza imagen». Quien no tiene registro cuenta como no autorizado.
+
+**Qué hace cada uno:**
+- **Los profesores** tocan «Nueva noticia», eligen el diseño y escriben. Si ponen una foto, marcan qué estudiantes aparecen. Si el texto no cabe entero en algún tamaño, la vista previa lo avisa. Con «Enviar a la dirección», queda por revisar. Desde la agenda, «Hacer noticia» abre una salida o una reunión con los datos puestos.
+- **Dirección** (cuentas con «Administración» o «Directivo») ve lo que está por revisar. Puede corregir, devolver con un comentario o publicar. Al publicar elige si sale en la app, si sale en la página pública y si llega una notificación. También puede retirar una noticia publicada o borrarla.
+- **Las familias** la ven en la app, en «Noticias», y las dos últimas en el inicio.
+
+**Si a un estudiante le falta la autorización**, la noticia con su foto no se puede enviar ni publicar. Si una familia la retira después, márcalo en esta pestaña: las noticias publicadas donde aparece se quitan solas de la app y de la página pública. Las imágenes que ya se descargaron o se subieron a Instagram hay que borrarlas a mano.
+
+**Para descargar la imagen**, abre la noticia ya publicada y toca el tamaño: publicación o historia de Instagram, sitio web u hoja carta en PDF. También puedes bajar los cuatro juntos.
+
+## 9. Respaldo
+
+- **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas. Del banco de materiales trae la lista y de las noticias, el texto; los archivos y las fotos están en el Google Drive del colegio.
 - En la misma pestaña está el **registro** de todo lo que cambió la administración.
 
 ## Preguntas frecuentes
@@ -149,6 +172,12 @@ La cuenta es de Google Workspace y el administrador lo tiene restringido. Pídel
 
 **Una familia no ve un material.**
 Revisa que el material tenga marcado el curso del estudiante, que no diga «Solo profesores» y que no esté escondido. También que «En la app, para estudiantes y apoderados» esté encendido.
+
+**Una noticia no se puede publicar.**
+Al abrirla dice qué falta. Lo más común es la autorización de imagen de alguien que aparece en la foto: anótala en la pestaña «Noticias», o cambia la foto.
+
+**Una familia no ve una noticia.**
+Revisa que esté publicada con «En la app» marcado y que sea para todo el colegio o para su curso.
 
 **¿Cómo hacen las pruebas y las hojas de respuestas?**
 Desde el grupo «Pruebas» del menú: «Mis pruebas», «Crear prueba», «Corregir con la cámara», «Resultados por curso» y «Ayuda de pruebas». Es CorrigeYa dentro de la intranet, con los colores y la letra del colegio. Los cursos de cada profe llegan solos, uno por asignatura, con la lista, el N° de lista y quién es PIE, más el nombre y el logo del colegio para el membrete. Desde ahí arman pruebas y guías, imprimen las hojas de respuestas y las corrigen con la cámara del celular. La intranet nunca le manda el RUT a CorrigeYa, y CorrigeYa no le manda notas ni pruebas a la intranet.

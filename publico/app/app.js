@@ -1,8 +1,8 @@
 /* App del colegio (/app/)
    - Familias y estudiantes: entran con el RUT del estudiante y el código de la hoja que entrega el colegio. Ven las notas
      (con promedios por semestre y del año), la agenda del curso, los avisos del colegio y, si el colegio lo activa, las
-     anotaciones y los materiales de estudio que suben los profesores. Pueden tener varios estudiantes (hermanos) en la
-     misma app y activar avisos al celular.
+     noticias, las anotaciones y los materiales de estudio que suben los profesores. Pueden tener varios estudiantes
+     (hermanos) en la misma app y activar avisos al celular.
    - Equipo del colegio (directivos y profesores jefe): entran con su cuenta de la intranet. Los directivos ven el
      resumen de cada curso; los directivos y los profesores jefe publican avisos a las familias.
    Lo que se guarda en el equipo: las sesiones de cada estudiante (no el RUT ni el código) y lo último que se vio, para
@@ -14,7 +14,7 @@
   const leer = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const guardar = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
   const leerJSON = (k, def) => { try { const v = JSON.parse(leer(k)); return v == null ? def : v; } catch (e) { return def; } };
-  const K_EST = "idoc-app-estudiantes", K_ACT = "idoc-app-activo", K_EQ = "idoc-app-equipo", K_MODO = "idoc-app-modo", K_VISTO = "idoc-app-visto", K_CACHE = "idoc-app-datos", K_SYNC = "idoc-app-push";
+  const K_EST = "idoc-app-estudiantes", K_ACT = "idoc-app-activo", K_EQ = "idoc-app-equipo", K_MODO = "idoc-app-modo", K_VISTO = "idoc-app-visto", K_CACHE = "idoc-app-datos", K_SYNC = "idoc-app-push", K_NOT = "idoc-app-noticias";
   // La sesión de la intranet (si el profesor ya entró ahí en este equipo, no tiene que volver a entrar)
   const K_INTRANET = "idoc-intranet";
 
@@ -56,6 +56,7 @@
     notas: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M12 16V8"/><path d="M16 16v-3"/>',
     agenda: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/>',
     avisos: '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    noticias: '<path d="M7 4h13v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9h4"/><path d="M7 4v14a2 2 0 0 1-2 2"/><path d="M11 8h5v4h-5zM11 16h5"/>',
     materiales: '<path d="M12 6.5C10 5 7.5 4.5 4 4.5v13.5c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4.5c-3.5 0-6 .5-8 2z"/><path d="M12 6.5V20"/>',
     anotaciones: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/>',
     resumen: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
@@ -183,7 +184,7 @@
   /* ---------- Familia ---------- */
   function vistasFamilia() {
     const v = (D && D.ver) || {};
-    return [["inicio", "Inicio"], ...(v.notas ? [["notas", "Notas"]] : []), ...(v.agenda ? [["agenda", "Agenda"]] : []), ["avisos", "Avisos"], ...(v.materiales ? [["materiales", "Materiales"]] : []), ...(v.anotaciones ? [["anotaciones", "Anotaciones"]] : [])];
+    return [["inicio", "Inicio"], ...(v.notas ? [["notas", "Notas"]] : []), ...(v.agenda ? [["agenda", "Agenda"]] : []), ["avisos", "Avisos"], ...(v.noticias ? [["noticias", "Noticias"]] : []), ...(v.materiales ? [["materiales", "Materiales"]] : []), ...(v.anotaciones ? [["anotaciones", "Anotaciones"]] : [])];
   }
   const visto = () => leerJSON(K_VISTO, {})[claveEst(estudiantes[activo])] || {};
   function marcarVisto(k, t) {
@@ -194,7 +195,7 @@
   const todasLasNotas = () => (D && D.notas ? D.notas.asignaturas.flatMap((a) => a.evaluaciones.map((x) => ({ ...x, asig: a.nombre }))) : []);
   function nuevas() {
     const v = visto(), notas = todasLasNotas(), avisos = (D && D.avisos) || [];
-    return { notas: v.n ? notas.filter((x) => x.t > v.n).length : 0, avisos: v.a ? avisos.filter((x) => x.t > v.a).length : 0, materiales: matNuevos().length, v };
+    return { notas: v.n ? notas.filter((x) => x.t > v.n).length : 0, avisos: v.a ? avisos.filter((x) => x.t > v.a).length : 0, noticias: v.no ? noticias().filter((x) => x.t > v.no).length : 0, materiales: matNuevos().length, v };
   }
   async function abrirFamilia() {
     guardar(K_MODO, "familia");
@@ -205,6 +206,9 @@
     if (!st.vista || !vistasFamilia().some(([k]) => k === st.vista)) st.vista = (location.hash.slice(1) || "inicio");
     pintarFamilia();
     await cargarEstudiante();
+    // Si se abrió desde una notificación y la sección recién aparece al llegar los datos, se va a ella
+    const pedida = location.hash.slice(1);
+    if (D && st.vista === "inicio" && vistasFamilia().some(([k]) => k === pedida)) st.vista = pedida;
     pintarFamilia();
   }
   async function cargarEstudiante() {
@@ -225,7 +229,8 @@
       const v = visto();
       if (!v.n) marcarVisto("n", Math.max(0, ...todasLasNotas().map((x) => x.t)) || 1);
       if (!v.a) marcarVisto("a", Math.max(0, ...(j.avisos || []).map((x) => x.t)) || 1);
-      if (!v.m && j.materiales) marcarVisto("m", Date.now() - 7 * 864e5); // en los materiales, nuevo es lo de la última semana
+      if (!v.m && j.materiales) marcarVisto("m", Date.now() - 7 * 864e5); // en los materiales y las noticias, nuevo es lo de la última semana
+      if (!v.no && j.noticias) marcarVisto("no", Date.now() - 7 * 864e5);
     } catch (err) {
       if (err.salir) {
         st.msg = { texto: `El acceso de ${e.corto || e.nombre} ya no sirve: el colegio cambió el código. Entra de nuevo con el código nuevo.`, tipo: "error" };
@@ -274,10 +279,12 @@
     c.className = "ap-contenido";
     if (!D) { c.innerHTML = msgHtml() + (st.error ? `<div class="ap-tarjeta ap-tarjeta--error"><strong>No se pudo abrir.</strong><p>${esc(st.error)}</p><button class="ap-btn ap-btn--suave ap-btn--chico" type="button" data-a="recargar">Reintentar</button></div>` : '<p class="ap-cargando">Cargando…</p>'); return; }
     const aviso = st.error ? `<div class="ap-tarjeta ap-tarjeta--aviso"><strong>Estás viendo lo último que se cargó.</strong><p>${esc(st.error)}</p></div>` : "";
-    const vista = { inicio: vInicio, notas: vNotas, agenda: vAgenda, avisos: vAvisos, materiales: vMateriales, anotaciones: vAnotaciones }[st.vista] || vInicio;
+    const vista = { inicio: vInicio, notas: vNotas, agenda: vAgenda, avisos: vAvisos, noticias: vNoticias, materiales: vMateriales, anotaciones: vAnotaciones }[st.vista] || vInicio;
     c.innerHTML = msgHtml() + aviso + vista();
     if (st.vista === "notas" && D.notas) marcarVisto("n", Math.max(0, ...todasLasNotas().map((x) => x.t)));
     if (st.vista === "avisos") marcarVisto("a", Math.max(0, ...(D.avisos || []).map((x) => x.t)));
+    if (st.vista === "noticias") marcarVisto("no", Math.max(0, ...noticias().map((x) => x.t)));
+    alistarNoticias();
   }
 
   // Promedios como en la intranet: proceso y producto con su peso si hay de los dos; si no, el de todas las notas
@@ -315,7 +322,7 @@
     const e = estudiantes[activo], v = visto(), hoy = D.hoy;
     const notas = todasLasNotas().sort((a, b) => b.t - a.t).slice(0, 5);
     const prox = (D.agenda || []).filter((f) => (f.fin || f.fecha) >= hoy).slice(0, 3);
-    const avisos = (D.avisos || []).slice(0, 2), mats = matNuevos();
+    const avisos = (D.avisos || []).slice(0, 2), mats = matNuevos(), nots = noticias().slice(0, 2);
     return `<section class="ap-tarjeta"><div class="ap-hola"><span class="ap-avatar" aria-hidden="true">${esc(iniciales(e.corto || e.nombre))}</span>
         <div><h1 class="ap-h2">${esc(nombreLeible(D.estudiante.nombre))}</h1><p class="ap-sub">${esc(D.estudiante.curso)}${D.jefe ? ` · Profesor/a jefe: ${esc(D.jefe)}` : ""}</p>
         <p class="ap-ayuda">${D.rol === "est" ? "Entraste como estudiante" : "Entraste como apoderado/a"}</p></div></div></section>
@@ -323,6 +330,8 @@
       ${avisos.length ? `<section class="ap-tarjeta"><div class="ap-cab"><h2 class="ap-h2">Avisos del colegio</h2><button class="ap-link" type="button" data-a="ir" data-v="avisos">Ver todos</button></div>
         <ul class="ap-lista">${avisos.map((a) => `<li><div class="ap-lista__txt"><strong>${a.nivel !== "info" ? `<span class="ap-etq ap-etq--${esc(a.nivel)}">${a.nivel === "urgente" ? "Urgente" : "Importante"}</span>` : ""}${esc(a.titulo)}${v.a && a.t > v.a ? '<span class="ap-nuevo">Nuevo</span>' : ""}</strong>
           <small>${esc(a.de ? a.de + " · " : "")}${esc(cuando(a.t))}</small></div></li>`).join("")}</ul></section>` : ""}
+      ${nots.length ? `<section class="ap-tarjeta"><div class="ap-cab"><h2 class="ap-h2">Noticias</h2><button class="ap-link" type="button" data-a="ir" data-v="noticias">Ver todas</button></div>
+        <ul class="ap-lista">${nots.map((n) => `<li><button type="button" class="ap-not-mini" data-a="noticia" data-id="${esc(n.id)}">${imagenNot(n, true)}<span class="ap-lista__txt"><strong>${esc(n.titulo)}${v.no && n.t > v.no ? ' <span class="ap-nuevo">Nueva</span>' : ""}</strong><small>${esc(cuando(n.t))}</small></span></button></li>`).join("")}</ul></section>` : ""}
       ${D.ver.notas ? `<section class="ap-tarjeta"><div class="ap-cab"><h2 class="ap-h2">Últimas notas</h2>${notas.length ? '<button class="ap-link" type="button" data-a="ir" data-v="notas">Ver todas</button>' : ""}</div>
         ${notas.length ? `<ul class="ap-lista">${notas.map((x) => `<li><div class="ap-lista__txt"><strong>${esc(x.asig)}${v.n && x.t > v.n ? '<span class="ap-nuevo">Nueva</span>' : ""}</strong><small>${esc(x.titulo)}${x.fecha ? " · " + esc(fechaCorta(x.fecha)) : ""}</small></div>${notaChip(parseFloat(x.nota))}</li>`).join("")}</ul>`
           : '<p class="ap-ayuda">Todavía no hay notas este año.</p>'}</section>` : ""}
@@ -393,6 +402,50 @@
         ${a.texto ? `<p class="ap-aviso__texto">${esc(a.texto)}</p>` : ""}<p class="ap-aviso__pie">${esc(a.de ? a.de + " · " : "")}${esc(cuando(a.t))}${a.hasta ? " · vigente hasta el " + esc(fechaLarga(a.hasta)) : ""}</p></article>`).join("")
         : '<p class="ap-vacio">No hay avisos por ahora.</p>'}`;
   }
+  /* Noticias del colegio. Las que llevan foto llegan como una imagen ya armada; las demás se dibujan aquí, con el mismo
+     dibujo de la intranet (base/noticias.js), que se baja recién cuando hay una a la vista. */
+  const noticias = () => (D && D.ver && D.ver.noticias && D.noticias) || [];
+  const imagenNot = (n, chica) => `<span class="ap-not__img">${n.imagen ? `<img src="${esc(n.imagen)}" alt="" width="1080" height="1350"${chica ? "" : ' loading="lazy"'} decoding="async">` : `<canvas width="1080" height="1350" data-dibuja="${esc(n.id)}" aria-hidden="true"></canvas>`}</span>`;
+  function vNoticias() {
+    const l = noticias(), v = visto();
+    // Mientras se está en la sección, la marca de «Nueva» sigue a la vista
+    if (st.notDesde == null) st.notDesde = v.no || 0;
+    return `<div><h1 class="ap-h1">Noticias</h1><p class="ap-sub">Lo que pasa en el colegio.</p></div>
+      ${l.length ? l.map((n) => `<article class="ap-tarjeta ap-not" data-noticia="${esc(n.id)}" tabindex="-1">${imagenNot(n)}
+          <div class="ap-not__t"><p class="ap-not__cab">${st.notDesde && n.t > st.notDesde ? '<span class="ap-nuevo">Nueva</span>' : ""}<span>${esc(cuando(n.t))}</span></p><h2 class="ap-h2">${esc(n.titulo)}</h2>
+          ${n.lineas.length ? `<p class="ap-not__datos">${n.lineas.map(esc).join("<br>")}</p>` : ""}${n.texto ? `<p class="ap-not__texto">${esc(n.texto)}</p>` : ""}</div></article>`).join("")
+        : '<p class="ap-vacio">Todavía no hay noticias. Cuando el colegio publique una, aparecerá aquí.</p>'}`;
+  }
+  let motorNot = null, miraNot = null, relojNot = 0;
+  const vistasNot = new Set(leerJSON(K_NOT, [])), porAvisar = new Set();
+  const traerMotorNot = () => motorNot || (motorNot = new Promise((ok, mal) => {
+    if (window.NOTICIAS) return ok();
+    const sc = document.createElement("script"); sc.src = new URL("../base/noticias.js?v=1", location.href).href; sc.onload = ok; sc.onerror = () => { sc.remove(); mal(new Error("sin noticias")); }; document.head.append(sc);
+  }).then(() => Promise.all([window.NOTICIAS.cargarLetras(true), window.NOTICIAS.colegio({ nombre: C && C.nombre, color: C && C.color, logo: C && C.logo })])).then(([, col]) => col).catch((e) => { motorNot = null; throw e; }));
+  async function dibujarNot(c) {
+    try { const col = await traerMotorNot(), n = noticias().find((x) => x.id === c.dataset.dibuja); if (n && c.isConnected) window.NOTICIAS.mostrar(c, n, col); } catch (e) { /* sin conexión: igual se lee el texto */ }
+  }
+  // Se cuenta una vez por celular cuando la noticia estuvo a la vista
+  function avisarVistas() {
+    const e = estudiantes[activo], ids = [...porAvisar]; porAvisar.clear();
+    if (!e || !ids.length || navigator.onLine === false) return;
+    api("/familia/noticias/vistas", { sesion: e.sesion, ids }).then(() => { ids.forEach((x) => vistasNot.add(x)); guardar(K_NOT, JSON.stringify([...vistasNot].slice(-200))); }).catch(() => null);
+  }
+  function alistarNoticias() {
+    if (miraNot) miraNot.disconnect();
+    miraNot = null; clearTimeout(relojNot); porAvisar.clear();
+    const lienzos = document.querySelectorAll("#app [data-dibuja]"), cartas = document.querySelectorAll("#app .ap-not");
+    if (!window.IntersectionObserver) { lienzos.forEach(dibujarNot); return; }
+    if (!lienzos.length && !cartas.length) return;
+    miraNot = new IntersectionObserver((l) => l.forEach((x) => {
+      if (x.target.dataset.dibuja) { if (x.isIntersecting) { miraNot.unobserve(x.target); dibujarNot(x.target); } return; }
+      const id = x.target.dataset.noticia;
+      if (x.intersectionRatio < .3 || vistasNot.has(id)) return;
+      miraNot.unobserve(x.target); porAvisar.add(id); clearTimeout(relojNot); relojNot = setTimeout(avisarVistas, 1200);
+    }), { threshold: [0, .3] });
+    lienzos.forEach((c) => miraNot.observe(c)); cartas.forEach((c) => miraNot.observe(c));
+  }
+
   // Materiales de estudio: los del curso, por asignatura (cada una se abre y se cierra). Uno es «nuevo» hasta que se abre su
   // asignatura; mientras se está en la sección la marca sigue a la vista (st.mat.desde), para alcanzar a verla.
   const umbralMat = (asig) => { const v = visto(); return Math.max(v.m || 0, v["m|" + asig] || 0); };
@@ -602,7 +655,7 @@
   }
 
   /* ---------- Toques ---------- */
-  const otraVista = () => { st.mat = { abiertas: {}, desde: {} }; };
+  const otraVista = () => { st.mat = { abiertas: {}, desde: {} }; st.notDesde = null; };
   function ir(v) {
     otraVista();
     if (history.replaceState) history.replaceState(null, "", "#" + v); else location.hash = v;
@@ -617,6 +670,7 @@
     const a = b.dataset.a;
     if (a === "ir") return ir(b.dataset.v);
     if (a === "sem") { st.sem = b.dataset.v; pintarFamilia(); return; }
+    if (a === "noticia") { ir("noticias"); const x = [...document.querySelectorAll(".ap-not")].find((y) => y.dataset.noticia === b.dataset.id); if (x) { x.scrollIntoView({ block: "start" }); x.focus({ preventScroll: true }); } return; }
     if (a === "mat-bajar") return bajarMat(b);
     // El enlace se abre solo; aparte se cuenta
     if (a === "mat-enlace") { fetch("/familia/material", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sesion: estudiantes[activo].sesion, id: b.dataset.id }), keepalive: true }).catch(() => null); return; }
@@ -632,7 +686,7 @@
       if (!st.salir) { st.salir = true; pintarHoja(); return; }
       if (st.push && st.push.activa) await desactivarPush().catch(() => null);
       estudiantes = []; activo = 0; D = null;
-      [K_EST, K_ACT, K_CACHE, K_VISTO, K_SYNC, K_MODO].forEach((k) => guardar(k, null));
+      [K_EST, K_ACT, K_CACHE, K_VISTO, K_SYNC, K_MODO, K_NOT].forEach((k) => guardar(k, null)); vistasNot.clear();
       st.hoja = false; st.salir = false; pintarHoja(); st.entrar = "familia"; st.msg = { texto: "Listo: saliste y se borró todo lo de la app en este equipo.", tipo: "ok" }; pintarEntrar(); return;
     }
     if (a === "push-activar") {
@@ -684,6 +738,8 @@
     if (leer(K_MODO) === "equipo") { if (st.eq.inicio && vistasEquipo().some(([k]) => k === v) && v !== st.eq.vista) { st.eq.vista = v; st.msg = null; pintarEquipo(); cargarVistaEquipo(); } }
     else if (D && vistasFamilia().some(([k]) => k === v) && v !== st.vista) { otraVista(); st.vista = v; st.msg = null; pintarFamilia(); }
   });
+  // La imagen de una noticia que no cargó (sin conexión, o el enlace ya venció): queda el texto
+  document.addEventListener("error", (ev) => { const x = ev.target.closest && ev.target.closest(".ap-not__img"); if (x) x.hidden = true; }, true);
   // Abrir o cerrar una asignatura (toggle no burbujea: por eso con «true»)
   document.addEventListener("toggle", (ev) => {
     const n = ev.target.dataset && ev.target.dataset.asigMat;

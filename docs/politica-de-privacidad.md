@@ -20,6 +20,8 @@
 
 **Banco de materiales.** Si el colegio lo activó, los materiales que subes llevan tu nombre y los ven los demás profesores. Los que no marcas «Solo para profesores» los ven también los estudiantes y apoderados de los cursos que elijas, si el colegio los abrió en la App. El equipo directivo ve cuántos materiales ha subido cada profesor. Los archivos se guardan en el Google Drive del colegio. **No subas listas, notas ni informes de estudiantes.**
 
+**Noticias.** Si el colegio las activó, queda guardado quién escribió cada noticia y quién la aprobó; lo ven los profesores, no las familias ni el público. Antes de poner una foto, marca a todos los estudiantes que aparecen: solo se publica si todos tienen la autorización de imagen. Las fotos se guardan en el Google Drive del colegio.
+
 **Correos.**
 - Recibes correos solo para entrar (códigos de 6 números) y con la invitación inicial.
 - Si el colegio lo configuró, quienes reciben las faltas graves reciben también esos avisos.
