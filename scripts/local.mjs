@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { argumentos, RAIZ, versionCodigo } from "./comun.mjs";
 import { crearDrive, pdfDePrueba } from "../pruebas/drive-falso.mjs";
+import { crearD1 } from "../pruebas/d1-falso.mjs";
 
 const a = argumentos();
 const PUERTO = +a.puerto || 8787, ORIGEN = `http://localhost:${PUERTO}`;
@@ -27,14 +28,8 @@ const archivoBase = path.join(CARPETA, a.demo ? "demo.sqlite" : "colegio.sqlite"
 const nueva = !fs.existsSync(archivoBase);
 const sq = new DatabaseSync(archivoBase);
 
-// D1 sobre SQLite
-const stmt = (sql, args = []) => ({
-  bind: (...x) => stmt(sql, x),
-  run: async () => (/RETURNING/i.test(sql) ? { results: sq.prepare(sql).all(...args), meta: {} } : { meta: { changes: sq.prepare(sql).run(...args).changes } }),
-  first: async () => sq.prepare(sql).get(...args) || null,
-  all: async () => ({ results: sq.prepare(sql).all(...args) }),
-});
-const DB = { prepare: (s) => stmt(s), batch: (l) => { if (!l.length) throw new Error("D1_ERROR: No SQL statements detected."); sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); } };
+// D1 sobre SQLite (con los límites de la verdadera)
+const DB = crearD1(sq);
 
 // Correo de mentira: el código se muestra en la consola
 const CORREO = "http://correo.local/exec";

@@ -52,11 +52,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - name: Probar
-        run: |
-          node --no-warnings pruebas/api.test.mjs
-          node --no-warnings pruebas/app.test.mjs
-          node --no-warnings pruebas/materiales.test.mjs
-          node --no-warnings pruebas/noticias.test.mjs
+        run: node scripts/probar.mjs
       - name: Instalar
         id: instalar
         run: node scripts/nuevo-colegio.mjs

@@ -71,12 +71,7 @@
     document.title = C.corto || C.nombre || "App del colegio";
     $("apColegio").textContent = C.nombre || "App del colegio";
     if (C.logo) $("apLogo").src = C.logo;
-    const h = /^#[0-9a-f]{6}$/i.test(C.color || "") ? C.color : "";
-    if (!h) return;
-    const n = parseInt(h.slice(1), 16), rgb = [n >> 16, (n >> 8) & 255, n & 255];
-    const mez = (con, p) => "#" + rgb.map((c) => Math.round(c + (con - c) * p).toString(16).padStart(2, "0")).join("");
-    const raiz = document.documentElement.style;
-    raiz.setProperty("--primario", h); raiz.setProperty("--primario-oscuro", mez(0, 0.22)); raiz.setProperty("--primario-suave", mez(255, 0.92));
+    window.COLOR.poner(C.color);
   }
   const appActiva = () => !!(C && C.modulos && C.modulos.app);
 
@@ -87,6 +82,7 @@
   const nombreLeible = (n) => { const c = String(n || "").split(","); return c.length === 2 ? `${c[1].trim()} ${c[0].trim()}` : String(n || ""); };
   const soportaPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const conTiempo = (p, ms) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(null), ms))]);
+  let pushListo = null; // la revisión que se hace al abrir: la app se muestra sin esperarla
   async function revisarPush() {
     if (!soportaPush()) { st.push = { soporta: false }; return; }
     try {
@@ -117,6 +113,7 @@
   }
   // Una vez al día (y al agregar o quitar un estudiante) el servidor vuelve a saber qué estudiantes tiene este celular
   async function sincronizarPush(forzar) {
+    await pushListo;
     if (!st.push || !st.push.activa || !st.push.endpoint || !estudiantes.length) return;
     if (!forzar && Date.now() - (+leer(K_SYNC) || 0) < 864e5) return;
     try { await api("/familia/push", { endpoint: st.push.endpoint, sesiones: estudiantes.map((e) => e.sesion) }); guardar(K_SYNC, String(Date.now())); } catch (e) { /* se intenta otro día */ }
@@ -249,7 +246,7 @@
     estudiantes.splice(i, 1);
     activo = Math.max(0, Math.min(activo, estudiantes.length - 1));
     guardarEstudiantes(); D = null;
-    if (st.push && st.push.activa) { if (estudiantes.length) sincronizarPush(true); else desactivarPush(); }
+    Promise.resolve(pushListo).then(() => { if (st.push && st.push.activa) { if (estudiantes.length) sincronizarPush(true); else desactivarPush(); } });
     if (!silencioso && estudiantes.length) abrirFamilia();
   }
   function pintarHijos() {
@@ -420,7 +417,7 @@
   const vistasNot = new Set(leerJSON(K_NOT, [])), porAvisar = new Set();
   const traerMotorNot = () => motorNot || (motorNot = new Promise((ok, mal) => {
     if (window.NOTICIAS) return ok();
-    const sc = document.createElement("script"); sc.src = new URL("../base/noticias.js?v=1", location.href).href; sc.onload = ok; sc.onerror = () => { sc.remove(); mal(new Error("sin noticias")); }; document.head.append(sc);
+    const sc = document.createElement("script"); sc.src = new URL("../base/noticias.js?v=2", location.href).href; sc.onload = ok; sc.onerror = () => { sc.remove(); mal(new Error("sin noticias")); }; document.head.append(sc);
   }).then(() => Promise.all([window.NOTICIAS.cargarLetras(true), window.NOTICIAS.colegio({ nombre: C && C.nombre, color: C && C.color, logo: C && C.logo })])).then(([, col]) => col).catch((e) => { motorNot = null; throw e; }));
   async function dibujarNot(c) {
     try { const col = await traerMotorNot(), n = noticias().find((x) => x.id === c.dataset.dibuja); if (n && c.isConnected) window.NOTICIAS.mostrar(c, n, col); } catch (e) { /* sin conexión: igual se lee el texto */ }
@@ -511,7 +508,7 @@
     if (!fondo) { fondo = document.createElement("div"); fondo.id = "apHojaFondo"; fondo.className = "ap-hoja-fondo"; fondo.dataset.a = "hoja-cerrar"; document.body.append(fondo); }
     if (!hoja) { hoja = document.createElement("div"); hoja.id = "apHoja"; hoja.className = "ap-hoja"; hoja.setAttribute("role", "dialog"); hoja.setAttribute("aria-modal", "true"); hoja.setAttribute("aria-label", "Ajustes"); document.body.append(hoja); }
     const p = st.push || {}, letra = document.documentElement.getAttribute("data-letra") || "1";
-    const push = !p.soporta ? (esIOS() && !instalada() ? "<p>En iPhone, los avisos funcionan con la app agregada a la pantalla de inicio (Compartir › Agregar a pantalla de inicio).</p>" : "<p>Este navegador no permite avisos. Prueba con Chrome, Edge o Safari actualizados.</p>")
+    const push = !st.push ? "<p>Revisando si están activados…</p>" : !p.soporta ? (esIOS() && !instalada() ? "<p>En iPhone, los avisos funcionan con la app agregada a la pantalla de inicio (Compartir › Agregar a pantalla de inicio).</p>" : "<p>Este navegador no permite avisos. Prueba con Chrome, Edge o Safari actualizados.</p>")
       : p.activa ? `<p>Los avisos están <strong>activados</strong> en este celular.</p><div class="ap-acciones"><button class="ap-btn ap-btn--suave ap-btn--chico" type="button" data-a="push-probar">Enviar una prueba</button><button class="ap-btn ap-btn--linea ap-btn--chico" type="button" data-a="push-quitar">Desactivar</button></div>`
       : p.permiso === "denied" ? "<p>Están bloqueados en este navegador: permítelos en sus ajustes para este sitio.</p>"
       : '<p>Están desactivados.</p><button class="ap-btn ap-btn--chico" type="button" data-a="push-activar">Activar avisos</button>';
@@ -684,6 +681,7 @@
     if (a === "quitar") { quitarEstudiante(+b.dataset.i); st.hoja = !!estudiantes.length; pintarHoja(); if (!estudiantes.length) { st.entrar = "familia"; pintarEntrar(); } return; }
     if (a === "salir") {
       if (!st.salir) { st.salir = true; pintarHoja(); return; }
+      await pushListo;
       if (st.push && st.push.activa) await desactivarPush().catch(() => null);
       estudiantes = []; activo = 0; D = null;
       [K_EST, K_ACT, K_CACHE, K_VISTO, K_SYNC, K_MODO, K_NOT].forEach((k) => guardar(k, null)); vistasNot.clear();
@@ -763,7 +761,8 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => null);
     try { C = await api("/config"); } catch (e) { C = null; }
     aplicarColegio();
-    await revisarPush();
+    // Puede tardar segundos (la primera vez, o si el navegador no deja instalar la app): cuando está, aparece su tarjeta
+    pushListo = revisarPush().then(() => { if (st.hoja) pintarHoja(); if (D && st.vista === "inicio" && !$("apTabs").hidden && leer(K_MODO) !== "equipo" && cardPush()) pintarFamilia(); });
     const modo = leer(K_MODO);
     if (modo === "equipo" && sesionEquipo()) { await abrirEquipo(); return; }
     if (estudiantes.length) { await abrirFamilia(); sincronizarPush(); return; }

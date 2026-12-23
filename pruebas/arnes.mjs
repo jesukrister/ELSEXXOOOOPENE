@@ -3,28 +3,20 @@
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import w from "../servidor/worker.js";
+import { crearD1, contando } from "./d1-falso.mjs";
 export { w };
 
 // Una base por colegio (las pruebas de separación entre colegios usan dos)
 export function crearBase() {
   const sq = new DatabaseSync(":memory:");
-  const stmt = (sql, args = []) => ({
-    bind: (...a) => stmt(sql, a),
-    run: async () => (/RETURNING/i.test(sql) ? { results: sq.prepare(sql).all(...args), meta: {} } : { meta: { changes: sq.prepare(sql).run(...args).changes } }),
-    first: async () => sq.prepare(sql).get(...args) || null,
-    all: async () => ({ results: sq.prepare(sql).all(...args) }),
-  });
-  const DB = {
-    prepare: (s) => stmt(s),
-    batch: (l) => { if (!l.length) throw new Error("D1_ERROR: No SQL statements detected."); sq.exec("BEGIN"); let out; try { out = l.map((x) => x.run()); sq.exec("COMMIT"); } catch (e) { sq.exec("ROLLBACK"); throw e; } return Promise.all(out); },
-  };
+  const DB = crearD1(sq);
   return { sq, DB };
 }
 export const { sq, DB } = crearBase();
 
 // Los correos no salen: quedan en «correos» (el último código, en «codigo»)
 export const correos = [];
-export const estado = { codigo: null, correoFalla: false };
+export const estado = { codigo: null, correoFalla: false, push: 0 };
 // Notificaciones que «salieron» (a qué celular)
 export const empujes = [];
 // Google de mentira de cada colegio (pruebas/drive-falso.mjs): el que entregó ese permiso o esa subida es el que responde
@@ -43,8 +35,11 @@ globalThis.fetch = async (u, o = {}) => {
     if (b.codigo) estado.codigo = b.codigo;
     return new Response("ok");
   }
-  // Servicio de notificaciones de prueba: «/vencido…» responde 410 (el celular ya no existe)
+  // Servicio de notificaciones de prueba: «/vencido…» responde 410 (el celular ya no existe). Con estado.push falla todo:
+  // un número es la respuesta (503) y «red», que no se pudo conectar
   if (u.startsWith("https://push.prueba/")) {
+    if (estado.push === "red") throw new TypeError("fetch failed");
+    if (estado.push) return new Response("", { status: estado.push });
     empujes.push({ endpoint: u, auth: (o.headers || {}).Authorization || "" });
     return new Response("", { status: u.includes("/vencido") ? 410 : 201 });
   }
@@ -75,14 +70,17 @@ export const ORIGEN = "https://intranet.colegio-ejemplo.test";
 export const env = { DB, ASSETS, CORREO_URL: "https://correo.prueba/exec", CORREO_CLAVE: "clave-de-prueba", ADMIN_CORREO: "direccion@colegio-ejemplo.test", ADMIN_NOMBRE: "Dirección", COLEGIO_NOMBRE: "Colegio Ejemplo" };
 
 export const ip = () => "10.9." + Math.floor(Math.random() * 250) + "." + Math.floor(Math.random() * 250);
-// extra: otro origen, una sesión en la cabecera o (con «en») el servidor y las variables de otro colegio
+// La llamada que más consultas hizo a la base (Cloudflare permite 1.000 por llamada)
+export const uso = { consultas: 0, ruta: "" };
+// extra: otro origen, una sesión en la cabecera, siempre la misma conexión (ip) o (con «en») el servidor y las variables de otro colegio
 export async function api(ruta, body, extra = {}) {
   const en = extra.en || { w, env };
-  const r = await en.w.fetch(new Request(ORIGEN + ruta, {
+  const [r, n] = await contando(() => en.w.fetch(new Request(ORIGEN + ruta, {
     method: body ? "POST" : "GET",
-    headers: { origin: extra.origen || ORIGEN, "Content-Type": "application/json", "cf-connecting-ip": ip(), ...(extra.auth ? { Authorization: extra.auth } : {}) },
+    headers: { origin: extra.origen || ORIGEN, "Content-Type": "application/json", "cf-connecting-ip": extra.ip || ip(), ...(extra.auth ? { Authorization: extra.auth } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  }), en.env);
+  }), en.env));
+  if (n > uso.consultas) Object.assign(uso, { consultas: n, ruta });
   const t = await r.text();
   let j; try { j = JSON.parse(t); } catch (e) { j = t; }
   return [r.status, j];

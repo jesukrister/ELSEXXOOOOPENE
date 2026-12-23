@@ -320,7 +320,8 @@
   // Dibuja un diseño en un lienzo. escala: 1 = tamaño real; en las miniaturas, menos. Devuelve true si algún texto no cupo entero
   function dibujar(lienzo, id, fmt, datos, col, escala = 1) {
     const { W, H, u } = FORMATOS[fmt], m = 76 * u, x = lienzo.getContext("2d"), hist = fmt === "historia", ap = W > H;
-    lienzo.width = Math.round(W * escala); lienzo.height = Math.round(H * escala); x.setTransform(escala, 0, 0, escala, 0, 0);
+    lienzo.width = Math.round(W * escala); lienzo.height = Math.round(H * escala);
+    x.setTransform((lienzo.width + .01) / W, 0, 0, (lienzo.height + .01) / H, 0, 0); // hasta pasado el último punto: si no, al redondear queda una línea a medio pintar en el borde
     const z = hist ? { x: m, y: 250, w: W - 2 * m, h: 1330 } : ap ? { x: 60, y: 54, w: W - 120, h: H - 108 } : { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
     cortado = false; DISENOS[id].dibuja({ x, W, H, u, z, k: paleta(col.color), d: { fx: .5, fy: .42, hoy: hoyIso(), ...datos }, col, ap, hist }); return cortado;
   }

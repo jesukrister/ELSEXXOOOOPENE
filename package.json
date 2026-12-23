@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Intranet para profesores y app para familias y directivos, una instalación por colegio (Cloudflare Workers + D1).",
   "scripts": {
-    "probar": "node pruebas/api.test.mjs && node pruebas/app.test.mjs && node pruebas/materiales.test.mjs && node pruebas/noticias.test.mjs",
+    "probar": "node scripts/probar.mjs",
     "nuevo-colegio": "node scripts/nuevo-colegio.mjs",
     "actualizar-todos": "node scripts/actualizar-todos.mjs",
     "local": "node scripts/local.mjs",

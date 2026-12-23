@@ -5,6 +5,6 @@
     if (c.nombre) { document.getElementById("inNombre").textContent = c.nombre; document.title = c.nombre; }
     if (c.logo) document.getElementById("inLogo").src = c.logo;
     if (c.modulos && c.modulos.noticias && c.modulos.webNoticias) document.getElementById("inNoticias").hidden = false;
-    if (/^#[0-9a-f]{6}$/i.test(c.color || "")) document.documentElement.style.setProperty("--primario", c.color);
+    window.COLOR.poner(c.color);
   }).catch(() => null);
 })();

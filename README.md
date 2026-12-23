@@ -29,13 +29,13 @@ Una intranet para profesores y una app para familias y directivos, que se instal
 | Carpeta | Qué hay |
 |---|---|
 | `servidor/worker.js` | El servidor (Cloudflare Worker). Crea solo sus tablas la primera vez. |
-| `publico/` | Las páginas: `intranet/` (profesores), `admin/` (administración del colegio), `app/` (familias y directivos), `base/` (estilos compartidos, el lector de Excel y `noticias.js`, el motor que dibuja las noticias) y la portada que lleva a las tres. |
+| `publico/` | Las páginas: `intranet/` (profesores), `admin/` (administración del colegio), `app/` (familias y directivos), `base/` (estilos y letra compartidos, el lector de Excel, `archivos.js` para los .csv de Excel y de Google, `color.js`, que hace legible cualquier color de colegio, y `noticias.js`, el motor que dibuja las noticias) y la portada que lleva a las tres. No le piden nada a otros sitios: la letra también va aquí. |
 | `correo/correo.gs` | El script de Google que envía los códigos y avisos por correo. |
 | `publico/admin/drive.gs` | El script de Google con que cada colegio conecta su Drive para el banco de materiales y las fotos de las noticias. Se copia desde `/admin/`, con la clave ya puesta. |
 | `colegios/` | Una ficha `.json` por colegio instalado. `_ejemplo.json` es solo un ejemplo. |
-| `scripts/` | `nuevo-colegio.mjs` (instalar), `actualizar-todos.mjs`, `estado-colegios.mjs`, `suspender.mjs` y `local.mjs` (la demo en tu computador). |
+| `scripts/` | `nuevo-colegio.mjs` (instalar), `actualizar-todos.mjs`, `estado-colegios.mjs`, `suspender.mjs`, `probar.mjs` (la lista de pruebas) y `local.mjs` (la demo en tu computador). |
 | `.github/workflows/` | Los botones de GitHub: instalar un colegio, actualizar todos, estado de los colegios y suspender o reactivar. |
-| `pruebas/` | Las pruebas automáticas, con un colegio inventado: `api.test.mjs` (servidor), `app.test.mjs` (app y notificaciones), `materiales.test.mjs` (banco de materiales) y `noticias.test.mjs` (noticias), las dos con un Google Drive de mentira, y, en el navegador, `ui.test.mjs`, `ui-materiales.test.mjs`, `ui-noticias.test.mjs` y `disenos-noticias.test.mjs` (los diez diseños en los cuatro tamaños; también dibuja la lámina que los muestra). En `pruebas/fotos/` hay ilustraciones hechas para las pruebas y la demo: no son fotos de nadie. |
+| `pruebas/` | Las pruebas automáticas, con un colegio inventado: `api.test.mjs` (servidor), `app.test.mjs` (app y notificaciones), `materiales.test.mjs` (banco de materiales) y `noticias.test.mjs` (noticias), las dos con un Google Drive de mentira, `grande.test.mjs` (un colegio de 2.772 estudiantes, con los límites de D1), `color.test.mjs` (miles de colores de colegio) y `archivos.test.mjs` (los .csv de cada programa y tres mil planillas de notas al azar, que arma `azar.mjs`). En el navegador, `ui.test.mjs`, `ui-listas.test.mjs`, `ui-materiales.test.mjs`, `ui-noticias.test.mjs` y `disenos-noticias.test.mjs` (los diez diseños en los cuatro tamaños; también dibuja la lámina que los muestra). En `pruebas/fotos/` hay ilustraciones hechas para las pruebas y la demo: no son fotos de nadie. |
 | `docs/` | Contrato, encargo de tratamiento de datos, política de privacidad, guía para el colegio y ficha de venta. |
 | `capturas/` | Imágenes de la intranet con datos inventados, para la ficha y las presentaciones. |
 
@@ -133,7 +133,7 @@ Antes de cada cambio, sube el número `VERSION` al comienzo de `servidor/worker.
 
 ## 5. Estado, suspender o dar de baja un colegio
 
-- **Estado:** *Actions › Estado de los colegios* corre solo cada mañana. Revisa que cada colegio responda, su versión, el correo y la app. Si un colegio activo no responde, queda en rojo y GitHub te avisa por correo. A mano: `node scripts/estado-colegios.mjs`.
+- **Estado:** *Actions › Estado de los colegios* corre solo cada mañana. Revisa que cada colegio responda, su versión, el correo, la app y la copia de la noche. Si un colegio activo no responde, queda en rojo y GitHub te avisa por correo. A mano: `node scripts/estado-colegios.mjs`.
 - **Suspender** (por ejemplo, por falta de pago): *Actions › Suspender o reactivar un colegio*, con su nombre corto y «Suspender».
   - Cambia su ficha a `"estado": "suspendido"` y publica solo ese colegio.
   - Los profesores, las familias y los directivos ven un aviso. La administración igual puede entrar y descargar su respaldo.
@@ -148,7 +148,7 @@ Antes de cada cambio, sube el número `VERSION` al comienzo de `servidor/worker.
 
 Cada colegio guarda copias de tres formas:
 - Una copia de cada evaluación, apoyo, sala o anotación antes de cambiarla. Se guarda 4 meses y se recupera desde la intranet.
-- Una copia completa todas las noches a las 3 AM de Chile. Se guarda 30 días.
+- Una copia completa todas las noches, desde las 3 AM de Chile. Se guarda 30 días. Se hace por partes: la de un colegio grande toma unos minutos. Si algo no se pudo copiar, lo dicen la administración del colegio («Inicio» y «Respaldo») y *Estado de los colegios*.
 - Además, D1 permite volver la base a cualquier minuto de los últimos 30 días: `npx wrangler d1 time-travel restore intranet-<colegio> --timestamp=...`.
 
 Las notas no se copian a GitHub, a propósito, por privacidad.
@@ -156,14 +156,18 @@ Las notas no se copian a GitHub, a propósito, por privacidad.
 ## 7. Pruebas
 
 ```
-npm run probar            # servidor, app, banco de materiales y noticias: colegio inventado de punta a punta
-node pruebas/ui.test.mjs  # navegador: intranet, administración y app (necesita Playwright y Chromium)
+npm run probar            # servidor, app, banco de materiales, noticias, colegio grande, colores y archivos (unos segundos)
+node scripts/probar.mjs --navegador  # lo mismo y además todas las del navegador (necesitan Playwright y Chromium)
+node pruebas/ui.test.mjs             # navegador: intranet, administración y app
+node pruebas/ui-listas.test.mjs      # navegador: listas y notas en archivos de distintas partes, y la misma evaluación en dos equipos
 node pruebas/ui-materiales.test.mjs  # navegador: el banco de materiales de punta a punta
 node pruebas/ui-noticias.test.mjs    # navegador: las noticias de punta a punta
 node pruebas/disenos-noticias.test.mjs  # navegador: los diez diseños con textos cortos y larguísimos
 node pruebas/con-workerd.mjs         # el banco y las noticias en el motor de Cloudflare (después de npm install)
 CORRIGEYA=/ruta/a/corrigeya node pruebas/con-corrigeya.mjs  # navegador: CorrigeYa de verdad dentro de la intranet
 ```
+
+Las del navegador revisan también que se lea todo el texto. Para probarlas con el color de un colegio, pon `COLOR=#f2c200` delante; con `CAPTURAS=carpeta/`, las imágenes quedan en esa carpeta y no en `capturas/`.
 
 ## Costos y precios sugeridos
 

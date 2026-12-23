@@ -27,14 +27,18 @@ En **Inicio** verás la lista «Para dejar lista la intranet». Cada paso queda 
 
 ## 3. Estudiantes
 
-Sube un Excel o CSV con una fila de títulos. Las columnas pueden ir en cualquier orden:
+Sube un Excel o CSV (de Excel o de Google) con una fila de títulos. Las columnas pueden ir en cualquier orden:
 
 | RUT | Nombre | Curso | Correo (opcional) | Autoriza imagen (opcional) |
 |---|---|---|---|---|
 | 12.345.678-9 | Rojas Díaz, Ana María | 7° básico A | | sí |
 
 - **El nombre:** escríbelo como «Apellidos, Nombres», con coma. Así la lista queda por apellido y en la sala aparece «Ana Rojas».
-- **Columnas separadas:** también sirven, con títulos como Nombres, Apellido paterno y Apellido materno.
+- **Columnas separadas:** también sirven, con títulos como Nombres, Apellido paterno y Apellido materno; RUN y Dígito verificador; Grado y Letra. Si la lista trae «Fecha de retiro», quien ya se retiró no se carga.
+- **Títulos en dos filas o un solo título para todo el nombre:** da lo mismo. Se junta el nombre completo.
+- **Un curso debajo del otro en la misma hoja:** cada estudiante queda en el suyo si cada lista lleva su curso como título («Curso: 7° básico A»). Antes de guardar, mira que los cursos que aparecen en la revisión sean los que esperas.
+- **Un Excel con varias hojas:** se lee la primera que trae una lista y te avisa si hay más. Con **«Leer todas las hojas»** las carga juntas; si cada hoja se llama como un curso, no hace falta la columna Curso.
+- **El nombre del curso:** si viene escrito de otra forma («7º BÁSICO A»), queda como el que ya tienes («7° básico A»), y te lo muestra antes de guardar.
 - **Antes de guardar:** el sistema muestra cuántos estudiantes están bien y qué filas tienen problemas, por ejemplo un RUT mal escrito.
 - **«Autoriza imagen»** (sí o no) sirve solo si usan las noticias: anota si su apoderado o apoderada autorizó publicar fotos donde aparece.
 - **Para actualizar un curso:** sube la lista nueva y marca «sacar de la lista a quien no viene». Las notas y anotaciones de quien sale se conservan.
@@ -54,7 +58,8 @@ Sube un Excel con **una fila por profesor y curso**:
 - **Asignaturas vacías:** el profesor puede poner notas en todas las asignaturas de ese curso.
 - **«Administración» = Sí:** da acceso a esta página y a «Notas de todos los cursos». Dáselo solo a quien corresponda.
 - **«Directivo» = Sí** (solo con la app): en la app ve el resumen de todos los cursos y publica avisos a todo el colegio, sin entrar a esta página. Quien tiene «Administración» ya lo tiene.
-- **Para invitar:** usa **«Invitar»** o **«Invitar a todos»**. A cada profesor le llega un correo con el enlace y los pasos para entrar.
+- **Cursos y asignaturas** escritos de otra forma («MATEMATICA») quedan como los del colegio. Si un curso no está en la lista de «Cursos», te avisa.
+- **Para invitar:** usa **«Invitar»** o **«Invitar a todos»**. A cada profesor le llega un correo con el enlace y los pasos para entrar. Con muchos profesores toma un momento: la página va diciendo cuántas envió.
 
 ## 5. Reglamento
 
@@ -137,7 +142,8 @@ Los profesores cuentan lo que pasa en sus cursos con uno de diez diseños, y dir
 
 ## 9. Respaldo
 
-- **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas. Del banco de materiales trae la lista y de las noticias, el texto; los archivos y las fotos están en el Google Drive del colegio.
+- **«Descargar respaldo»** baja un archivo con todos los datos del colegio. Guárdalo en un lugar seguro: trae RUT y notas. Del banco de materiales trae la lista y de las noticias, el texto; los archivos y las fotos están en el Google Drive del colegio. Si la descarga se corta, la página lo dice: descárgalo de nuevo.
+- **Cada noche se guarda una copia sola.** Si algún día algo no se pudo copiar, aparece un aviso en «Inicio» y en esta pestaña: escríbenos.
 - En la misma pestaña está el **registro** de todo lo que cambió la administración.
 
 ## Preguntas frecuentes
@@ -192,6 +198,12 @@ Desde el grupo «Pruebas» del menú: «Mis pruebas», «Crear prueba», «Corre
 
 **¿Reemplaza el libro de clases?**
 No. Es un apoyo. «Pasar al libro de clases» muestra las notas listas para copiarlas al libro oficial.
+
+**¿Se pueden cargar notas desde un Excel?**
+Sí, con «Cargar Excel», en las notas del curso. Sirve el de otra plataforma o uno propio, con los nombres y una o más columnas de notas; si trae una hoja por curso, toma la de ese curso. Cuando un nombre del archivo no calza con uno solo de la lista, por ejemplo el de un hermano que ya no está en el curso, pregunta quién es: nunca le pone la nota a otra persona sin avisar.
+
+**¿Qué pasa si dos personas, o el computador y el celular, tienen abierta la misma evaluación?**
+Se guardan los cambios de los dos y la página lo dice. Si cambiaron la nota del mismo estudiante, queda la última; la anterior está en «Versiones anteriores».
 
 **¿Puedo recuperar una evaluación borrada?**
 Sí. En el curso, toca «Recuperar una evaluación borrada». Se guardan 4 meses.

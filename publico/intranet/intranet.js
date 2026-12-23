@@ -217,7 +217,7 @@
       if (r.pestana !== "sala") { st.sala = null; st.elegido = ""; st.cambios = false; }
       if (r.pestana !== "notas") { st.ev = null; st.evCambios = false; st.versiones = null; st.importar = null; st.libro = null; st.ordenando = null; }
       if (r.pestana === "notas" && cur && !cur.evs && !cur.evError) await cargarNotas();
-      if (r.pestana === "graficos" && cur && !cur.graf && !cur.grafError) await cargarGraficos();
+      if (r.pestana === "graficos" && info.graficos && cur && !cur.graf && !cur.grafError) await cargarGraficos();
       if (r.pestana === "observaciones" && cur && cur.jefe && info.observaciones && !(cur.obs && cur.obs[perObs()]) && !cur.obsError) await cargarObs(perObs(), st.obsV);
       if (r.pestana !== "observaciones") st.obsVer = null;
     } else { cur = null; st.sala = null; st.editApoyo = null; st.elegido = ""; st.cambios = false; }
@@ -1971,7 +1971,7 @@
   /* ---------- Noticias con diseño (interruptor «Noticias con diseño») ----------
      Los profesores escriben y la dirección publica: en la app, en la página pública o como imagen para Instagram y el mural.
      Las pantallas están en editor-noticias.js y el dibujo de los diez diseños en base/noticias.js; se bajan recién al entrar. */
-  const URL_NOT = [["../base/noticias.js?v=1", "NOTICIAS"], ["editor-noticias.js?v=1", "EDITOR_NOTICIAS"]].map(([u, k]) => [new URL(u, (document.currentScript && document.currentScript.src) || location.href).href, k]);
+  const URL_NOT = [["../base/noticias.js?v=2", "NOTICIAS"], ["editor-noticias.js?v=1", "EDITOR_NOTICIAS"]].map(([u, k]) => [new URL(u, (document.currentScript && document.currentScript.src) || location.href).href, k]);
   async function traerNoticias() {
     if (st.not) return;
     st.notError = "";
@@ -2150,8 +2150,9 @@
   let cyDatos = null;
   const marcoDeCY = () => { const m = $("inCy"); return m ? m.querySelector("iframe") : null; };
   const letraCY = () => Math.max(0, Math.min(2, (Number(document.documentElement.getAttribute("data-letra")) || 1) - 1));
+  // Con un color claro va su tono legible, el mismo de los enlaces de la intranet: CorrigeYa escribe en blanco encima
   function colorCY() {
-    const c = getComputedStyle(document.documentElement).getPropertyValue("--primario").trim();
+    const c = getComputedStyle(document.documentElement).getPropertyValue("--primario-texto").trim();
     return /^#[0-9a-fA-F]{6}$/.test(c) ? c : "";
   }
   function mandarCY(msg) {
@@ -2716,8 +2717,6 @@
   };
   // Títulos que no dicen de qué es la nota («Columna 1», «Evaluación 2»): se pide cambiarlos
   const tituloGenerico = (t) => /^(columna|evaluaci[oó]n|nota|n)\s*\d+$/i.test(String(t || "").trim());
-  // Lo que dice la celda del nombre en la fila de títulos de una planilla
-  const CABECERA = /^(n |no )?(nombres?|nombre completo|nombre del (alumno|estudiante)|estudiantes?|alumnos?|alumno a|apellidos?( y nombres?)?|apellido paterno|nomina)$/;
   const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const coma = (v) => String(v == null ? "" : v).replace(".", ",");
   // «6,5», «6.5», «65» o «7» → 6.5 / 7; vacío → ""; otra cosa → null (igual que el servidor)
@@ -2796,6 +2795,26 @@
   // Para el editor: notas con coma y, en los trabajos, las dos partes
   const paraEditar = (x) => ({ ...x, notas: Object.fromEntries(Object.entries(x.notas).map(([k, v]) => [k, coma(v)])), dos: x.partes ? true : x.tipo !== "Trabajo",
     partes: Object.fromEntries(Object.entries(x.partes || {}).map(([k, v]) => [k, (v || []).map((y) => coma(y || ""))])) });
+  /* La misma evaluación puede estar abierta en dos equipos (el computador de la sala y el celular, o dos profesores a la vez):
+     al abrirla se recuerda cómo estaba (`orig`) y al guardar se manda solo lo que cambió, para no borrar lo que se anotó en el
+     otro. `base` es la hora de la que se abrió: si ya es otra, el servidor junta los dos cambios y dice quién la guardó. */
+  const DATOS_EV = ["asignatura", "tipo", "titulo", "fecha", "grupo", "semestre"];
+  function deEv(x) {
+    const nota = (v) => { const n = leerNota(v); return typeof n === "number" ? n.toFixed(1) : ""; }, dos = conDos(x), porCada = (f) => Object.fromEntries(cur.estudiantes.map((e) => [e.id, f(e.id)]));
+    return { asignatura: x.asignatura, tipo: x.tipo, titulo: String(x.titulo || "").replace(/\s+/g, " ").trim(), fecha: x.fecha || "", grupo: x.grupo || "", semestre: x.semestre || semVista(), dos,
+      notas: dos ? {} : porCada((id) => nota(x.notas[id])), partes: dos ? porCada((id) => [0, 1].map((k) => nota((x.partes[id] || [])[k]))) : {} };
+  }
+  const abrirEv = (x) => { const e = paraEditar(x); return { ...e, orig: deEv(e) }; };
+  function cambiosEv(x) {
+    const n = deEv(x), o = x.id && x.orig;
+    if (!o) return n;
+    const d = { base: x.t, ...Object.fromEntries(DATOS_EV.filter((k) => n[k] !== o[k]).map((k) => [k, n[k]])) };
+    // Si pasó a dos partes (o dejó de tenerlas), va completa
+    if (n.dos !== o.dos) return { ...d, dos: n.dos, notas: n.notas, partes: n.partes };
+    const notas = Object.entries(n.notas).filter(([id, v]) => v !== (o.notas[id] || ""));
+    const partes = Object.entries(n.partes).map(([id, par]) => [id, par.map((v, k) => (v === ((o.partes[id] || [])[k] || "") ? null : v))]).filter(([, par]) => par.some((v) => v !== null));
+    return { ...d, ...(notas.length ? { notas: Object.fromEntries(notas) } : {}), ...(partes.length ? { partes: Object.fromEntries(partes) } : {}) };
+  }
   async function cargarNotas() {
     try { cur.evs = await conSesion("/curso/evaluaciones", { curso: cur.curso }); cur.evError = ""; }
     catch (e) {
@@ -2998,7 +3017,7 @@
     }).join("");
     return `<section class="in-seccion in-orden">
         <div class="in-libro__cab">
-          <div><h2 class="in-libro__h">Orden de la lista${enVista ? ` de ${esc(C.curso)}` : ""}</h2><p class="in-ayuda">${enVista ? (C.jefeNombre ? `Profesor/a jefe: ${esc(C.jefeNombre)}. ` : "Sin profesor/a jefe en la intranet. ") : ""}${F ? `Orden fijado${F.por ? ` por ${esc(F.por)}` : ""}${F.t ? ` el ${esc(fechaLarga(F.t))}` : ""}.` : "Ahora va por apellido."}</p></div>
+          <div><${enVista ? "h1" : "h2"} class="in-libro__h">Orden de la lista${enVista ? ` de ${esc(C.curso)}` : ""}</${enVista ? "h1" : "h2"}><p class="in-ayuda">${enVista ? (C.jefeNombre ? `Profesor/a jefe: ${esc(C.jefeNombre)}. ` : "Sin profesor/a jefe en la intranet. ") : ""}${F ? `Orden fijado${F.por ? ` por ${esc(F.por)}` : ""}${F.t ? ` el ${esc(fechaLarga(F.t))}` : ""}.` : "Ahora va por apellido."}</p></div>
           <button type="button" class="btn btn--suave btn--chico" data-a="orden-cerrar">${enVista ? "Elegir otro curso" : "Volver a las notas"}</button>
         </div>
         <div id="inMsg">${msgHtml()}</div>
@@ -3207,19 +3226,7 @@
     a.download = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[°º]/g, "").replace(/[^\x20-\x7e]/g, "").replace(/[\\/:*?"<>|]+/g, "-") + ".xls";
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
-  // Las celdas de un archivo: tablas HTML (.xls de Webclass o de aquí), o texto separado por tabulación, «;» o «,»
-  function celdasDe(txt) {
-    if (/<table/i.test(txt)) {
-      const doc = new DOMParser().parseFromString(txt, "text/html");
-      return [...doc.querySelectorAll("tr")].map((tr) => [...tr.querySelectorAll("th,td")].map((c) => c.textContent.replace(/\s+/g, " ").trim()));
-    }
-    const lineas = txt.replace(/\r/g, "").split("\n").filter((l) => l.trim());
-    const sep = lineas.some((l) => l.includes("\t")) ? "\t" : lineas.some((l) => l.includes(";")) ? ";" : ",";
-    return lineas.map((l) => l.split(sep).map((c) => c.replace(/^"|"$/g, "").trim()));
-  }
   const plano = (v) => String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-  const NEXOS = new Set(["de", "del", "la", "las", "los", "y", "e", "van", "von", "da", "di"]);
-  const palabrasDe = (v) => new Set(plano(v).split(" ").filter((w) => w.length > 1 && !NEXOS.has(w)));
   /* Vínculos: cuando un nombre del archivo no se reconoce («anahis cayo» y en la lista «Anahías Cayó»), el profesor
      elige quién es. Se recuerda en este equipo, por curso (nombre del archivo → código del estudiante), para la próxima carga.
      «-» = no está en el curso (solo para esa carga). */
@@ -3230,50 +3237,28 @@
     if (!buenos.length) return;
     try { const v = JSON.parse(localStorage.getItem(VINCULOS) || "{}") || {}; v[cur.curso] = { ...(v[cur.curso] || {}), ...Object.fromEntries(buenos) }; localStorage.setItem(VINCULOS, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ }
   }
-  // Quién es un nombre del archivo: el vínculo elegido en esta carga, el recordado, o por las palabras del nombre; "omitir" si se dijo que no está
+  // Quién es un nombre del archivo: el elegido en esta carga, o el que calza sin dudas (ARCHIVOS.emparejar); "omitir" si se dijo que no está
   function quien(nombre) {
-    const k = plano(nombre), elegido = st.importar && st.importar.vinculos ? st.importar.vinculos[k] : undefined;
-    if (elegido === "-") return "omitir";
-    const id = elegido || vinculosGuardados()[k];
-    const e = id && cur.estudiantes.find((x) => x.id === id);
-    return e || buscarEstudiante(nombre);
+    const imp = st.importar, elegido = imp.vinculos[plano(nombre)];
+    return elegido === "-" ? "omitir" : cur.estudiantes.find((x) => x.id === (elegido || imp.quienes.get(nombre))) || null;
   }
-  // Dos palabras se parecen si son iguales, una empieza con la otra (4+ letras) o difieren en una letra (anahis / anahias)
-  function parecidas(a, b) {
-    if (a === b) return true;
-    if (Math.min(a.length, b.length) < 4) return false;
-    if (a.startsWith(b) || b.startsWith(a)) return true;
-    if (Math.abs(a.length - b.length) > 1) return false;
-    let i = 0, j = 0, dif = 0;
-    while (i < a.length && j < b.length) {
-      if (a[i] === b[j]) { i++; j++; continue; }
-      if (++dif > 1) return false;
-      if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  // Las notas de una columna del archivo. Si alguien viene más de una vez con notas distintas, no se elige una: queda sin nota y se avisa
+  function repartir(c) {
+    const imp = st.importar, notas = {}, faltan = new Set(), dobles = new Map();
+    for (const f of imp.datos) {
+      const v = leerNota(f[c]), nombre = f[imp.colNombre];
+      if (typeof v !== "number") continue;
+      const e = quien(nombre);
+      if (e === "omitir" || (!e && window.ARCHIVOS.esResumen(nombre))) continue;
+      if (!e) faltan.add(nombre || "(sin nombre)");
+      else if (e.id in notas && notas[e.id] !== v) dobles.set(e.id, e.nombre);
+      else notas[e.id] = v;
     }
-    return dif + (a.length - i) + (b.length - j) <= 1;
+    for (const id of dobles.keys()) delete notas[id];
+    return { notas, faltan: [...faltan], dobles: [...dobles.values()] };
   }
-  // Para un nombre que no se reconoce: el estudiante (aún sin notas del archivo) con más palabras parecidas, si es uno solo
-  function sugerir(nombre, usados) {
-    const p = [...palabrasDe(nombre)];
-    let mejor = null, punt = 0, empate = false;
-    for (const e of cur.estudiantes) {
-      if (usados.has(e.id)) continue;
-      const q = [...palabrasDe(e.nombre)], n = p.filter((w) => q.some((z) => parecidas(w, z))).length;
-      if (n > punt) { mejor = e; punt = n; empate = false; } else if (n === punt && n) empate = true;
-    }
-    return mejor && !empate && punt >= Math.min(2, p.length) ? mejor.id : "";
-  }
-  // El estudiante de la lista que comparte más palabras del nombre (al menos 2, o todas si el nombre tiene una); si empata, nadie
-  function buscarEstudiante(nombre) {
-    const p = palabrasDe(nombre);
-    if (!p.size) return null;
-    let mejor = null, punt = 0, empate = false;
-    for (const e of cur.estudiantes) {
-      const q = palabrasDe(e.nombre), n = [...p].filter((w) => q.has(w)).length;
-      if (n > punt) { mejor = e; punt = n; empate = false; } else if (n === punt && n) empate = true;
-    }
-    return mejor && !empate && punt >= Math.min(2, p.size) ? mejor : null;
-  }
+  const hasta6 = (l) => `${l.slice(0, 6).join(", ")}${l.length > 6 ? ` y ${l.length - 6} más` : ""}`;
+  const pendientes = (faltan, dobles) => `${faltan.length ? ` No encontré en la lista a: ${hasta6(faltan)}.` : ""}${dobles.length ? ` ${hasta6(dobles)} ${dobles.length > 1 ? "vienen" : "viene"} más de una vez con notas distintas: ${dobles.length > 1 ? "les" : "le"} falta la nota, ponla a mano.` : ""}`;
   // Dos nombres de asignatura que son la misma («Lenguaje» y «Lenguaje y Comunicación», «Matemática» y «Matemáticas»)
   const mismaAsig = (a, b) => {
     const x = plano(a), y = plano(b);
@@ -3300,68 +3285,44 @@
     const mejor = mias.slice().sort((a, b) => punt(b) - punt(a))[0];
     return { ...mejor, asigAqui: asigDe(mejor.asig), otras: mias.length - 1, cursos };
   }
-  // Un Excel de verdad (.xlsx, .xls antiguo, .ods): la hoja con más notas, como filas de texto (los números, a una décima)
-  function filasDeExcel(X, buf, ctx = {}) {
-    const wb = X.read(buf, { type: "array" });
+  // Un Excel de verdad (.xlsx, .xls antiguo, .ods), como filas de texto (los números, a una décima). Con una hoja por curso, se toma la que
+  // trae a más estudiantes de este; entre varias de este curso, la de la asignatura o el semestre que se mira, y si no, la que tiene más notas
+  function filasDeExcel(X, { libro, tipo }, ctx = {}) {
+    const wb = X.read(libro, { type: tipo });
     const comoFilas = (hoja) => X.utils.sheet_to_json(wb.Sheets[hoja], { header: 1, raw: true, defval: "", blankrows: false })
       .map((f) => Array.from(f, (v) => (typeof v === "number" ? String(Math.round(v * 10 + 1e-9) / 10) : typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "")));
     const todas = hojaDeTodas(X, wb, ctx);
     if (todas) return { filas: todas.hoja ? comoFilas(todas.hoja) : [], hoja: todas.hoja, todas };
-    let mejor = null;
-    for (const hoja of wb.SheetNames) {
-      const filas = comoFilas(hoja);
-      const n = filas.reduce((s, f) => s + f.filter((v) => typeof leerNota(v) === "number").length, 0);
-      if (!mejor || n > mejor.n) mejor = { hoja, filas, n };
-    }
-    return { filas: mejor ? mejor.filas : [], hoja: mejor && wb.SheetNames.length > 1 ? mejor.hoja : "" };
+    const hojas = wb.SheetNames.map((hoja) => {
+      const filas = comoFilas(hoja), N = window.ARCHIVOS.notasDe(filas, leerNota), suyos = window.ARCHIVOS.emparejar(N.datos.map((f) => f[N.colNombre]).filter(Boolean), cur.estudiantes);
+      return { hoja, filas, de: [...suyos.values()].filter(Boolean).length, aqui: (ctx.asig && mismaAsig(ctx.asig, hoja) ? 2 : 0) + (semestreDeArchivo(hoja) === ctx.sem ? 1 : 0),
+        n: filas.reduce((s, f) => s + f.filter((v) => typeof leerNota(v) === "number").length, 0) };
+    });
+    const tope = Math.max(0, ...hojas.map((h) => h.de)), mejor = hojas.filter((h) => h.de >= tope * 0.7).sort((a, b) => b.aqui - a.aqui || b.n - a.n)[0];
+    return { filas: mejor ? mejor.filas : [], hoja: mejor && hojas.length > 1 ? mejor.hoja : "" };
   }
   async function leerArchivo(archivo, asigPedida) {
-    const buf = new Uint8Array(await archivo.arrayBuffer());
-    let filas, hoja = "", todas = null;
-    if ((buf[0] === 0x50 && buf[1] === 0x4b) || (buf[0] === 0xd0 && buf[1] === 0xcf)) {
+    // Un .csv, un .txt o un «.xls» de Webclass (o de aquí), que por dentro es una página web, vienen con sus filas (base/archivos.js)
+    const leido = window.ARCHIVOS.leer(await archivo.arrayBuffer());
+    let filas = leido.filas, hoja = "", todas = null;
+    if (!filas) {
       let X;
       try { X = await cargarXLSX(); } catch (e) { mensaje("No pude abrir el lector de Excel. Revisa tu conexión e inténtalo de nuevo."); return; }
       const ctx = { curso: cur.curso, sem: st.ev ? st.ev.semestre || semVista() : semVista(), asig: asigPedida || (st.ev ? st.ev.asignatura : st.evFiltro), asignaturas: cur.evs.asignaturas };
-      try { ({ filas, hoja, todas } = filasDeExcel(X, buf, ctx)); } catch (e) {
+      try { ({ filas, hoja, todas } = filasDeExcel(X, leido, ctx)); } catch (e) {
         mensaje(/password/i.test(String(e && e.message)) ? "Ese Excel tiene contraseña. Quítasela (o guarda una copia sin contraseña) y cárgalo de nuevo." : "No pude leer ese Excel. Prueba guardándolo de nuevo desde Excel como «Libro de Excel (.xlsx)».");
         return;
       }
-    } else filas = celdasDe(new TextDecoder(buf[0] === 0xff && buf[1] === 0xfe ? "utf-16le" : "utf-8").decode(buf));
+    }
     if (todas && !todas.hoja) { mensaje(`Ese Excel (el de «Descargar todas las notas») no trae notas de ${cur.curso}${todas.cursos.length ? `: trae ${todas.cursos.join(", ")}` : ""}.`); return; }
     filas = filas.filter((f) => f.some(Boolean));
     if (!filas.length) { mensaje("El archivo está vacío."); return; }
-    let ancho = Math.max(...filas.map((f) => f.length));
-    const letras = (c) => filas.filter((f) => (String(f[c] || "").match(/[a-záéíóúñ]/gi) || []).length >= 4).length;
-    const esNota = (v) => typeof leerNota(v) === "number";
-    const conNotas = (c) => filas.some((f) => esNota(f[c]));
-    let colNombre = 0;
-    for (let c = 1; c < ancho; c++) if (letras(c) > letras(colNombre)) colNombre = c;
-    // El nombre puede venir en dos columnas (apellidos y nombres, como en la planilla de Webclass): se juntan
-    const junto = [colNombre - 1, colNombre, colNombre + 1].filter((c) => c === colNombre || (c >= 0 && c < ancho && letras(c) * 2 >= letras(colNombre) && !conNotas(c)));
-    // Los datos parten en la primera fila con nombre y nota; los títulos son la fila de texto más cercana sobre ella
-    const tieneNota = (f) => f.some((v, c) => !junto.includes(c) && esNota(v));
-    const i0 = Math.max(0, filas.findIndex((f) => junto.some((c) => /[a-záéíóúñ]{2}/i.test(f[c] || "")) && tieneNota(f)));
-    let cab = null, desde = i0;
-    // Si esa fila es la de títulos (dice «Nombre», «Estudiante»… aunque traiga títulos como «1» y «2»), los datos parten en la siguiente
-    if (junto.some((c) => CABECERA.test(plano(filas[i0][c])))) { cab = filas[i0]; desde = i0 + 1; }
-    else for (let i = i0 - 1; i >= 0 && !cab; i--) if (!tieneNota(filas[i])) cab = filas[i];
-    if (junto.length > 1) { for (const f of filas) f[ancho] = junto.map((c) => f[c] || "").join(" ").trim(); colNombre = ancho++; }
-    const datos = filas.slice(desde);
-    // La columna N° (1, 2, 3…) no es de notas, aunque no tenga título
-    const correlativa = (c) => { const v = datos.map((f) => String(f[c] || "").trim()).filter((x) => /^\d+$/.test(x)).map(Number); return v.length >= 5 && v.every((x, i) => !i || x === v[i - 1] + 1); };
-    const cols = [];
-    for (let c = 0; c < ancho; c++) {
-      if (junto.includes(c) || c === colNombre || (cab && /^(n|n°|nº|no|num|número)\.?$/i.test(cab[c] || "")) || correlativa(c)) continue;
-      const n = datos.filter((f) => typeof leerNota(f[c]) === "number").length;
-      if (!n) continue;
-      const t = cab && String(cab[c] || "").replace(/\s+/g, " ").trim();
-      cols.push({ c, n, etq: !t ? `Columna ${c + 1}` : typeof leerNota(t) === "number" || !/[a-záéíóúñ]/i.test(t) ? `Evaluación ${t}` : t.slice(0, 100) });
-    }
+    const { cols, datos, colNombre, otra } = window.ARCHIVOS.notasDe(filas, leerNota);
     if (!cols.length) { mensaje("No encontré notas en el archivo (van de 1,0 a 7,0)."); return; }
     // Para «una evaluación por columna»: el tipo según el título, y se dejan sin marcar los promedios
     // (y, en un trabajo descargado de aquí con Proceso, Producto y Nota, las dos partes)
     const final = cols.some((k) => /^nota\b/i.test(k.etq)) && cols.some((k) => /proceso|producto/i.test(k.etq));
-    const omitir = (k) => OMITIR_COL.test(k.etq) || (final && !/^nota\b/i.test(k.etq));
+    const omitir = (k) => k.no || OMITIR_COL.test(k.etq) || (final && !/^nota\b/i.test(k.etq));
     const todasOmit = cols.every(omitir);
     cols.forEach((k) => { k.tipo = tipoDeTitulo(k.etq); k.crear = todasOmit || !omitir(k); k.promedio = !todasOmit && OMITIR_COL.test(k.etq); });
     // Hoja de «Descargar todas las notas»: las parciales de N1 van a proceso y las de N2 a producto, como «Columna 1, 2…»
@@ -3386,23 +3347,23 @@
     // Si el nombre del archivo dice otro curso, u otro semestre que la evaluación abierta, se avisa (no se impide)
     const cA = codigoCurso(archivo.name), cY = codigoCurso(cur.curso), sA = semestreDeArchivo(archivo.name);
     const otroCurso = cA && cY && cA !== cY ? cA : "", otroSem = st.ev && sA && (st.ev.semestre || "") && sA !== st.ev.semestre ? sA : "";
-    st.importar = { cols, datos, colNombre, nombre: archivo.name, hoja, grupo: todas ? "" : grupo, semestre, otroCurso, otroSem, vinculos: {}, todas, archivo,
+    st.importar = { cols, datos, colNombre, nombre: archivo.name, hoja, grupo: todas ? "" : grupo, semestre, otroCurso, otroSem, vinculos: {}, todas, archivo, otra,
       asig: st.ev ? "" : todas && todas.asigAqui ? todas.asigAqui : (st.evFiltro && E.asignaturas.includes(st.evFiltro) ? st.evFiltro : E.asignaturas[0]) };
     // Los nombres con notas que no se reconocen: se ofrece elegir quién es cada uno (con una sugerencia si hay uno parecido)
-    const usados = new Set(), sinReconocer = [];
-    for (const f of datos) {
-      if (!cols.some((k) => typeof leerNota(f[k.c]) === "number")) continue;
-      const nom = String(f[colNombre] || "").trim(), e = nom && quien(nom);
-      if (e && e !== "omitir") usados.add(e.id);
-      else if (nom && !e && !sinReconocer.some((x) => plano(x.nombre) === plano(nom))) sinReconocer.push({ nombre: nom });
+    // (si solo comparte los apellidos, se dice a quién se parece, pero no se deja marcado: puede ser un hermano o hermana)
+    const A = window.ARCHIVOS, antes = vinculosGuardados(), quienes = (st.importar.quienes = A.emparejar(datos.map((f) => f[colNombre]).filter(Boolean), cur.estudiantes, (n) => cur.estudiantes.some((e) => e.id === antes[plano(n)]) && antes[plano(n)]));
+    const usados = new Set(quienes.values()), conNota = datos.filter((f) => f[colNombre] && cols.some((k) => typeof leerNota(f[k.c]) === "number")).map((f) => f[colNombre]), sinReconocer = [];
+    for (const nombre of new Set(conNota)) if (!quienes.get(nombre) && !A.esResumen(nombre) && !sinReconocer.some((x) => plano(x.nombre) === plano(nombre))) sinReconocer.push({ nombre });
+    for (const x of sinReconocer) {
+      const p = A.parecido(x.nombre, cur.estudiantes, usados);
+      if (p && p.seguro) { x.sug = st.importar.vinculos[plano(x.nombre)] = p.id; usados.add(p.id); } else if (p) x.casi = p.id;
     }
-    for (const x of sinReconocer) { x.sug = sugerir(x.nombre, usados); if (x.sug) { usados.add(x.sug); st.importar.vinculos[plano(x.nombre)] = x.sug; } }
     st.importar.faltan = sinReconocer;
-    const utiles = cols.filter((k) => !k.promedio);
+    const utiles = cols.filter((k) => !k.promedio && !k.no);
     // (con un aviso de otro curso o semestre se muestra el cuadro, para que se lea antes de seguir)
     const directo = !sinReconocer.length && !otroCurso && !otroSem && !todas;
     if (directo && !st.ev && utiles.length === 1) { abrirConColumna(utiles[0]); return; }
-    if (directo && st.ev && cols.length === 1 && !conDos(st.ev)) { usarColumna(cols[0].c, -1); return; }
+    if (directo && st.ev && cols.filter((k) => !k.no).length === 1 && !conDos(st.ev)) { usarColumna(cols.find((k) => !k.no).c, -1); return; }
     st.msg = null; pintarEditor();
   }
   // Desde la lista, con una sola columna de notas (sin contar un promedio): una evaluación nueva con esas notas, para revisarla y guardarla
@@ -3430,26 +3391,22 @@
     const r2 = caja().querySelector('input[name="inImpSem"]:checked'), sem = r2 ? r2.value : imp.semestre || semVista();
     recordarVinculos(imp.vinculos);
     trabajar(async () => {
-      const creadas = [], sumadas = [], faltan = new Set();
+      const creadas = [], sumadas = [], faltan = new Set(), dobles = new Set();
       let avisos = 0;
       let error = null;
       try {
         for (const k of marcadas) {
-          const notas = {};
-          for (const f of imp.datos) {
-            const v = leerNota(f[k.c]);
-            if (typeof v !== "number") continue;
-            const e = quien(f[imp.colNombre]);
-            if (e === "omitir") continue;
-            if (e) notas[e.id] = v.toFixed(1); else faltan.add(f[imp.colNombre] || "(sin nombre)");
-          }
+          const r = repartir(k.c), notas = Object.fromEntries(Object.entries(r.notas).map(([id, v]) => [id, v.toFixed(1)]));
+          for (const x of r.faltan) faltan.add(x);
+          for (const x of r.dobles) dobles.add(x);
           // El nombre que le puso el profesor en el cuadro (o el de la columna)
           const titulo = String(k.titulo == null ? k.etq : k.titulo).replace(/\s+/g, " ").trim().slice(0, 100) || k.etq;
           const g = imp.todas ? k.grupo || "" : gElegido;
           if (g) st.abiertos.add(asig + "|" + g + "|" + sem);
           const ya = existente(asig, titulo, sem, g) || existente(asig, k.etq, sem, g);
           if (!Object.keys(notas).length || (ya && (ya.partes || (enEditor && ya.id === st.ev.id)))) continue;
-          const rj = await conSesion("/curso/evaluaciones/guardar", ya ? { curso: cur.curso, id: ya.id, asignatura: ya.asignatura, tipo: ya.tipo, titulo, fecha: ya.fecha, semestre: sem, notas, ...(g ? { grupo: g } : {}) }
+          // (a la que ya existe se le agregan las notas; el nombre solo cambia si el profesor escribió otro en el cuadro)
+          const rj = await conSesion("/curso/evaluaciones/guardar", ya ? { curso: cur.curso, id: ya.id, base: ya.t, notas, ...(k.titulo != null || mismoTitulo(ya.titulo) !== mismoTitulo(titulo) ? { titulo } : {}), ...(g ? { grupo: g } : {}) }
             : { curso: cur.curso, id: "", asignatura: asig, tipo: titulo !== k.etq ? tipoDeTitulo(titulo) : k.tipo, titulo, fecha, grupo: g, semestre: sem, notas });
           avisos += (rj && rj.avisos) || 0;
           (ya ? sumadas : creadas).push(`«${titulo}»`);
@@ -3459,29 +3416,22 @@
       if (enEditor && !st.ev.id && !st.evCambios) st.ev = null;
       await cargarNotas();
       const hecho = [creadas.length ? `Creé ${plural(creadas.length, "evaluación", "evaluaciones")} (${creadas.join(", ")})` : "", sumadas.length ? `${creadas.length ? "y agregué" : "Agregué"} las notas a ${sumadas.length === 1 ? "la que ya existía" : "las que ya existían"} (${sumadas.join(", ")})` : ""].filter(Boolean).join(" ");
-      const falta = faltan.size ? ` No encontré en la lista a: ${[...faltan].slice(0, 6).join(", ")}${faltan.size > 6 ? ` y ${faltan.size - 6} más` : ""}.` : "";
+      const falta = pendientes([...faltan], [...dobles]);
       if (error) { fallo(error); if (hecho) st.msg = { texto: `${hecho}, pero después algo falló: ${st.msg ? st.msg.texto : "inténtalo de nuevo"}`, tipo: "error" }; }
       else st.msg = { texto: hecho ? `${hecho} en ${asig}, ${sem === "2" ? "segundo" : "primer"} semestre${!imp.todas && gElegido ? ` («${nombreGrupo(gElegido)}»)` : ""}. Ábrelas para revisarlas.${avisos ? " Las familias con nota nueva recibirán un aviso." : ""}${falta}` : "No había notas nuevas para guardar.", tipo: falta ? "error" : "ok" };
       pintar(); window.scrollTo(0, 0);
     });
   }
   function usarColumna(c, destino) {
-    const imp = st.importar, x = st.ev, faltan = [];
+    const imp = st.importar, x = st.ev, r = repartir(c), falta = pendientes(r.faltan, r.dobles), n = Object.keys(r.notas).length;
     recordarVinculos(imp.vinculos);
-    let n = 0;
-    for (const f of imp.datos) {
-      const v = leerNota(f[c]);
-      if (typeof v !== "number") continue;
-      const e = quien(f[imp.colNombre]);
-      if (e === "omitir") continue;
-      if (!e) { faltan.push(f[imp.colNombre] || "(sin nombre)"); continue; }
+    for (const [id, v] of Object.entries(r.notas)) {
       const t = coma(v.toFixed(1));
-      if (destino < 0) x.notas[e.id] = t;
-      else { const par = (x.partes[e.id] = (x.partes[e.id] || ["", ""]).slice()); par[destino] = t; }
-      n++;
+      if (destino < 0) x.notas[id] = t;
+      else { const par = (x.partes[id] = (x.partes[id] || ["", ""]).slice()); par[destino] = t; }
     }
     st.importar = null; st.evCambios = true;
-    st.msg = { texto: `Cargué ${plural(n, "nota", "notas")} de «${imp.nombre}»${imp.hoja ? ` (hoja «${imp.hoja}»)` : ""}${destino >= 0 ? (destino ? " en Producto" : " en Proceso") : ""}. Revísalas y aprieta Guardar.${faltan.length ? ` No encontré en la lista a: ${faltan.slice(0, 6).join(", ")}${faltan.length > 6 ? ` y ${faltan.length - 6} más` : ""}.` : ""}`, tipo: faltan.length ? "error" : "ok" };
+    st.msg = { texto: `Cargué ${plural(n, "nota", "notas")} de «${imp.nombre}»${imp.hoja ? ` (hoja «${imp.hoja}»)` : ""}${destino >= 0 ? (destino ? " en Producto" : " en Proceso") : ""}. Revísalas y aprieta Guardar.${falta}${imp.otra ? " Más abajo en la hoja hay otra tabla con otros títulos: tomé solo la primera." : ""}`, tipo: falta || imp.otra ? "error" : "ok" };
     pintarEditor();
   }
   function htmlImportar(dos) {
@@ -3495,14 +3445,14 @@
         <strong>No reconocí ${faltan.length === 1 ? "a 1 estudiante" : `a ${faltan.length} estudiantes`} del archivo</strong>
         <p class="in-ayuda">Elige quién es en la lista del curso${faltan.some((x) => x.sug) ? " (dejé marcado el nombre más parecido: revísalo)" : ""}. Lo recuerdo en este equipo para la próxima vez.</p>
         <ul>${faltan.map((x, i) => { const sel = imp.vinculos[plano(x.nombre)] || "";
-          return `<li><span class="in-vincular__de">«${esc(x.nombre)}»</span><select class="in-vincular__sel" data-v="${i}" aria-label="¿Quién es «${esc(x.nombre)}»?">${opciones(sel)}</select>${x.sug && sel === x.sug ? '<small class="in-ayuda">parecido</small>' : ""}</li>`; }).join("")}</ul>
+          return `<li><span class="in-vincular__de">«${esc(x.nombre)}»</span><select class="in-vincular__sel" data-v="${i}" aria-label="¿Quién es «${esc(x.nombre)}»?">${opciones(sel)}</select>${x.sug && sel === x.sug ? '<small class="in-ayuda">parecido</small>' : x.casi ? `<small class="in-ayuda">¿Es «${esc((cur.estudiantes.find((e) => e.id === x.casi) || {}).nombre)}»? Se parecen, pero no son iguales.</small>` : ""}</li>`; }).join("")}</ul>
       </div>`;
     const usar = !enEditor ? "" : `<strong>¿Qué columna de ${de} quieres usar${varias ? " en esta evaluación" : ""}?</strong>
         <ul>${imp.cols.map((k) => `<li><span>${esc(k.etq)} <small>(${plural(k.n, "nota", "notas")})</small></span>
           ${dos ? `<button type="button" class="btn btn--suave btn--chico" data-a="ev-usar" data-c="${k.c}" data-d="0">Proceso</button><button type="button" class="btn btn--suave btn--chico" data-a="ev-usar" data-c="${k.c}" data-d="1">Producto</button>`
             : `<button type="button" class="btn btn--suave btn--chico" data-a="ev-usar" data-c="${k.c}" data-d="-1">Usar</button>`}</li>`).join("")}</ul>`;
     const radios = (name, lista, actual) => `<div class="in-opciones" role="radiogroup">${lista.map(([v, etq]) => `<label class="in-opcion"><input type="radio" name="${name}" value="${v}"${actual === v ? " checked" : ""}><span>${esc(etq)}</span></label>`).join("")}</div>`;
-    const utiles = imp.cols.filter((k) => !k.promedio);
+    const utiles = imp.cols.filter((k) => !k.promedio && (!k.no || k.crear));
     let crear = "";
     if (varias && E.asignaturas.length && utiles.length) {
       const asig = enEditor ? st.ev.asignatura : imp.asig, sem = imp.semestre || semVista(), g = imp.grupo || "";
@@ -3523,6 +3473,7 @@
         <p class="in-ayuda">Puedes cambiar el nombre de cada una aquí mismo.</p>
         <ul class="in-importar__crear">${utiles.map(fila).join("")}</ul>
         ${imp.cols.some((k) => k.promedio) ? `<p class="in-ayuda">${imp.cols.filter((k) => k.promedio).map((k) => `«${esc(k.etq)}»`).join(", ")} no se crea${imp.cols.filter((k) => k.promedio).length > 1 ? "n" : ""}: el promedio de cada grupo lo calcula la intranet.</p>` : ""}
+        ${imp.cols.some((k) => k.no && !k.crear) ? `<p class="in-ayuda">${imp.cols.filter((k) => k.no && !k.crear).map((k) => `«${esc(k.etq)}»`).join(", ")} no se crea${imp.cols.filter((k) => k.no && !k.crear).length > 1 ? "n" : ""}: no son notas.</p>` : ""}
         <p class="in-ayuda">Cada una queda con la fecha de ${enEditor ? "esta evaluación" : "hoy"}; después puedes abrirla para cambiar el tipo, la fecha o alguna nota.</p>
         <div><button type="button" class="btn btn--chico" data-a="ev-crear">Crear las evaluaciones marcadas</button></div>`;
     } else if (!enEditor && utiles.length === 1) {
@@ -3648,19 +3599,19 @@
       if (!String(x.titulo || "").trim()) { mensaje("Escribe el título, por ejemplo «Fracciones»."); f.querySelector('[name="titulo"]').focus(); return; }
       const malas = cur.estudiantes.filter((y) => notaDe(x, y.id) === null);
       if (malas.length) { mensaje(`Revisa ${malas.length === 1 ? "la nota de " + malas[0].nombre : malas.length + " notas en rojo"}: van de 1,0 a 7,0.`); return; }
-      const notas = {};
-      cur.estudiantes.forEach((y) => { const n = leerNota(x.notas[y.id]); notas[y.id] = typeof n === "number" ? n.toFixed(1) : ""; });
-      const dos = conDos(x), partes = {};
-      if (dos) cur.estudiantes.forEach((y) => { const par = x.partes[y.id] || []; partes[y.id] = [0, 1].map((k) => { const n = leerNota(par[k]); return typeof n === "number" ? n.toFixed(1) : ""; }); });
-      const incompletas = dos ? cur.estudiantes.filter((y) => partes[y.id].filter(Boolean).length === 1).length : 0;
+      const incompletas = Object.values(deEv(x).partes).filter((par) => par.filter(Boolean).length === 1).length;
       if (incompletas && !confirm(`${incompletas === 1 ? "Un estudiante tiene" : incompletas + " estudiantes tienen"} solo una de las dos partes: quedan sin nota final hasta completar la otra. ¿Guardar igual?`)) return;
       trabajar(async () => {
-        const j = await conSesion("/curso/evaluaciones/guardar", { curso: cur.curso, id: x.id || "", asignatura: x.asignatura, tipo: x.tipo, titulo: x.titulo, fecha: x.fecha, grupo: x.grupo || "", semestre: x.semestre || semVista(), notas, dos, partes });
+        const j = await conSesion("/curso/evaluaciones/guardar", { curso: cur.curso, id: x.id || "", ...cambiosEv(x) }).catch(async (e) => {
+          // Si mientras tanto la pasaron a dos partes (o la borraron), se traen las de ahora; la borrada queda aquí como una nueva
+          if (e && e.datos && e.datos.cambio) { await cargarNotas(); if (e.datos.borrada) { x.id = ""; delete x.orig; } pintar(); }
+          throw e;
+        });
         quitarDeBorr("ev", cur.curso, x.id, x._k);
         st.sem = x.semestre || semVista(); st.ev = null; st.evCambios = false; st.versiones = null; st.importar = null;
         if (x.grupo) st.abiertos.add(x.asignatura + "|" + x.grupo + "|" + st.sem);
         await cargarNotas();
-        st.msg = { texto: `Listo: guardada «${x.tipo} · ${String(x.titulo).trim()}» con ${plural(j.conNota, "nota", "notas")}.${j.avisos ? ` Les llegará un aviso a ${plural(j.avisos, "familia", "familias")} con nota nueva.` : ""}`, tipo: "ok" };
+        st.msg = { texto: `Listo: guardada «${x.tipo} · ${String(x.titulo).trim()}» con ${plural(j.conNota, "nota", "notas")}.${j.avisos ? ` Les llegará un aviso a ${plural(j.avisos, "familia", "familias")} con nota nueva.` : ""}${j.junto ? ` Mientras la tenías abierta, ${info.nombre && j.junto === info.nombre ? "la guardaste también desde otro equipo" : `la guardó también ${j.junto}`}: quedaron los dos cambios juntos (si anotaron la misma nota, quedó la de ahora; la anterior está en «Versiones anteriores»).` : ""}`, tipo: "ok" };
         pintar(); window.scrollTo(0, 0);
       });
     });
@@ -4109,7 +4060,7 @@
     if (a === "ev-nombre-no") { st.renombrar = null; pintar(); return; }
     if (a === "ev-abrir") {
       const x = cur.evs.evaluaciones.find((y) => y.id === b.dataset.id);
-      if (x) { st.ev = paraEditar(x); st.evCambios = false; st.versiones = null; st.importar = null; st.msg = null; pintar(); window.scrollTo(0, 0); }
+      if (x) { st.ev = abrirEv(x); st.evCambios = false; st.versiones = null; st.importar = null; st.msg = null; pintar(); window.scrollTo(0, 0); }
       return;
     }
     if (a === "obs-per") { st.obsPer = b.dataset.v; const v = b.dataset.v; if (!(cur.obs && cur.obs[v])) { pintar(); trabajar(async () => { await cargarObs(v, st.obsV); pintarEditor(); }); } else pintarEditor(); return; }
@@ -4350,7 +4301,7 @@
     if (cur && x && x.puede && st.evCambios) {
       x._k = x._k || `ev|${cur.curso}|${x.id || "n"}|${azarBorr()}`;
       ponerBorr(x._k, { k: "ev", c: cur.curso, id: x.id || "", base: x.t || 0, q: "Notas: " + tituloEv(x),
-        datos: { id: x.id || "", asignatura: x.asignatura, tipo: x.tipo, titulo: x.titulo || "", fecha: x.fecha || "", grupo: x.grupo || "", semestre: x.semestre || "", notas: x.notas || {}, partes: x.partes || {}, dos: !!x.dos } });
+        datos: { id: x.id || "", asignatura: x.asignatura, tipo: x.tipo, titulo: x.titulo || "", fecha: x.fecha || "", grupo: x.grupo || "", semestre: x.semestre || "", notas: x.notas || {}, partes: x.partes || {}, dos: !!x.dos, ...(x.id && x.orig ? { orig: x.orig } : {}) } });
     }
     const a = st.editApoyo, fa = $("inApoyo");
     if (cur && a && a._b && fa) {
@@ -4461,10 +4412,20 @@
       if (st.ev && st.evCambios && !enUsoBorr(k) && !confirm("Tienes otras notas sin guardar abiertas. ¿Cambiarlas por las que quedaron en este equipo?")) return;
       const ex = x.id ? cur.evs.evaluaciones.find((y) => y.id === x.id) : null;
       if (ex && !ex.puede) { mensaje("Ya no puedes cambiar esa evaluación."); return; }
-      st.ev = { ...(ex ? paraEditar(ex) : {}), ...x, id: ex ? ex.id : "", puede: true, _k: k };
+      const { orig: o, ...mia } = x, hoy = ex && abrirEv(ex), otra = !!ex && !!d.base && ex.t !== d.base;
+      // Si después la guardaron desde otra parte: lo que hay ahora, más lo que alcanzó a escribir aquí (salvo que haya cambiado entre una nota y dos partes)
+      const juntas = otra && o && conDos(mia) === o.dos && hoy.orig.dos === o.dos;
+      if (juntas) {
+        const cambio = (v, antes) => String(v == null ? "" : v).trim() !== coma(antes || ""), m = deEv(mia);
+        DATOS_EV.forEach((c) => { if (m[c] !== o[c]) hoy[c] = mia[c]; });
+        Object.entries(mia.notas).forEach(([id, v]) => { if (cambio(v, o.notas[id])) hoy.notas[id] = v; });
+        Object.entries(mia.partes).forEach(([id, par]) => { const a = o.partes[id] || []; [0, 1].forEach((n) => { if (o.dos && cambio(par[n], a[n])) { hoy.partes[id] = (hoy.partes[id] || ["", ""]).slice(); hoy.partes[id][n] = par[n]; } }); });
+      }
+      st.ev = { ...(hoy || {}), ...(juntas ? {} : mia), id: ex ? ex.id : "", puede: true, _k: k };
       st.evCambios = true; st.versiones = null; st.importar = null; st.libro = null; st.ordenando = null;
       if (x.id && !ex) return listo("Recuperado. Esa evaluación ya no está en la intranet: al guardar, queda como una nueva. " + revisa, "error");
-      if (ex && d.base && ex.t !== d.base) return listo("Recuperado. Ojo: alguien guardó esta evaluación después de que escribiste esto. Revisa las notas antes de guardar (lo de ahora queda en «Versiones anteriores»).", "error");
+      if (juntas) return listo(`Recuperado. Después de que escribiste esto, ${ex.por && ex.por === info.nombre ? "la guardaste desde otro equipo" : `${ex.por || "alguien"} guardó esta evaluación`}: aquí está lo que hay ahora más lo que escribiste. ` + revisa);
+      if (otra) return listo("Recuperado. Ojo: alguien guardó esta evaluación después de que escribiste esto. Revisa las notas antes de guardar (lo de ahora queda en «Versiones anteriores»).", "error");
       return listo("Recuperado. " + revisa);
     }
     if (d.k === "apoyo") {
@@ -4534,14 +4495,7 @@
     const n = nombreColegio();
     if (n) { document.title = (PANEL ? "Notas de todos los cursos" : "Intranet docente") + " | " + n; const q = $("quien"); if (q) q.textContent = n; }
     if (sitio.logo) { const l = document.querySelector(".barra__logo"); if (l) l.src = sitio.logo; }
-    if (/^#[0-9a-f]{6}$/i.test(sitio.color || "")) {
-      const h = sitio.color, n2 = (i) => parseInt(h.slice(i, i + 2), 16), [R, G, B] = [n2(1), n2(3), n2(5)];
-      const mez = (t, k) => "#" + [R, G, B].map((v) => Math.round(v + (t - v) * k).toString(16).padStart(2, "0")).join("");
-      const raiz = document.documentElement.style;
-      raiz.setProperty("--primario", h); raiz.setProperty("--secundario", h);
-      raiz.setProperty("--primario-oscuro", mez(0, 0.22)); raiz.setProperty("--primario-suave", mez(255, 0.92));
-      raiz.setProperty("--foco", `0 0 0 3px rgba(${R}, ${G}, ${B}, .28)`);
-    }
+    window.COLOR.poner(sitio.color);
   }
   async function iniciar() {
     try { sitio = await fetch("../config", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch (e) { sitio = null; }

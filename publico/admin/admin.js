@@ -25,6 +25,10 @@
   const norm = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const fecha = (t) => { const d = new Date(t); return `${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`; };
+  const fechaIso = (iso) => { const [a, m, d] = String(iso).split("-").map(Number); return m && d ? `${d} de ${MESES[m - 1]} de ${a}` : ""; };
+  const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  // El mismo nombre aunque se escriba distinto («1º BASICO A» y «1° básico A»): igual que el servidor
+  const claveNombre = (v) => norm(v).replace(/\s*[º°ª]\s*/g, "° ").replace(/\s+/g, " ").trim();
   const fechaHora = (t) => { const d = new Date(t); return `${fecha(t)}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const TABS = [["inicio", "Inicio"], ["colegio", "Colegio"], ["cursos", "Cursos"], ["estudiantes", "Estudiantes"], ["profesores", "Profesores"], ["app", "App"], ["materiales", "Materiales"], ["noticias", "Noticias"], ["reglamento", "Reglamento"], ["respaldo", "Respaldo"]];
   const G = { leve: "Leve", grave: "Grave", gravisima: "Gravísima" };
@@ -35,8 +39,9 @@
     img: { D: null, error: "", curso: "", cambios: {} } };
 
   /* ---------- Servidor ---------- */
-  async function pedir(ruta, cuerpo) {
+  async function pedir(ruta, cuerpo, comoTexto) {
     const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(cuerpo || {}), sesion: sesion() }) });
+    if (r.ok && comoTexto) return r.text();
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(j.error || "No se pudo conectar con el servidor."); e.salir = !!j.salir; e.estado = r.status; throw e; }
     return j;
@@ -54,7 +59,7 @@
     try { await fn(); }
     catch (e) {
       if (e && e.salir) { pintarSinSesion(); return; }
-      msg(e && e.message === "Failed to fetch" ? "Sin conexión. Inténtalo cuando tengas internet." : (e && e.message) || "Algo falló.");
+      msg(e && /Failed to fetch|Load failed|network/i.test(e.message || "") ? "Se cortó la conexión. Inténtalo cuando tengas internet." : (e && e.message) || "Algo falló.");
     } finally { ocupado = false; bs.forEach((b) => { if (b.isConnected) b.disabled = false; }); }
   }
   function pintarSinSesion() {
@@ -66,6 +71,8 @@
   async function cargar(recordar) {
     D = await pedir("/colegio/datos");
     if (!recordar || !st.cursos.length) st.cursos = cursosEditables();
+    // (con cambios sin guardar en «Cursos», los que acaban de llegar con una lista de estudiantes se agregan al final)
+    else cursosEditables().forEach((c) => { if (c.fuera && !st.cursos.some((x) => x.nombre === c.nombre)) st.cursos.push(c); });
     st.faltas = D.faltas.map((f) => ({ ...f }));
     st.logo = undefined;
     marca();
@@ -79,11 +86,7 @@
   function marca() {
     $("adColegio").textContent = D.colegio.nombre || "";
     document.title = "Administración | " + (D.colegio.nombre || "colegio");
-    if (/^#[0-9a-f]{6}$/i.test(D.colegio.color)) {
-      const n = parseInt(D.colegio.color.slice(1), 16), mez = (con, p) => "#" + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (con - c) * p).toString(16).padStart(2, "0")).join("");
-      const raiz = document.documentElement.style;
-      raiz.setProperty("--primario", D.colegio.color); raiz.setProperty("--primario-oscuro", mez(0, 0.22)); raiz.setProperty("--primario-suave", mez(255, 0.92));
-    }
+    window.COLOR.poner(D.colegio.color);
     $("adLogo").src = D.colegio.logo || "../intranet/icono-192.png";
   }
   const datoCurso = (n) => D.cursos.find((c) => c.curso === n) || { estudiantes: 0, asignaturas: [], jefe: "" };
@@ -124,7 +127,8 @@
       <section class="tarjeta ad-sec"><h2>Para dejar lista la intranet</h2>
         <ol class="ad-pasos">${pasos.map(([ok, t, d, k]) => `<li><span class="ad-chip ${ok ? "ad-chip--si" : "ad-chip--no"}">${ok ? "Listo" : "Falta"}</span> <a href="#${k}"><strong>${t}</strong></a><br><span class="ad-bajo">${d}</span></li>`).join("")}</ol>
         ${sinJefe ? `<p class="in-ayuda">${plural(sinJefe, "curso no tiene", "cursos no tienen")} profesor/a jefe: asígnalo en «Cursos».</p>` : ""}
-        ${D.correoListo ? "" : '<p class="insp__msg insp__msg--error">Falta activar el envío de correos: sin eso los profesores no reciben el código para entrar la primera vez. Avísale a quien instaló la intranet.</p>'}</section>
+        ${D.correoListo ? "" : '<p class="insp__msg insp__msg--error">Falta activar el envío de correos: sin eso los profesores no reciben el código para entrar la primera vez. Avísale a quien instaló la intranet.</p>'}
+        ${copias().mal ? `<p class="insp__msg insp__msg--error">${esc(copias().mal)} <a href="#respaldo">Ir a «Respaldo»</a></p>` : ""}</section>
       <section class="tarjeta ad-sec"><h2>Atajos</h2><div class="in-fila-botones">
         <a class="btn btn--suave" href="../intranet/">Abrir la intranet</a>${D.colegio.modulos.app ? '<a class="btn btn--suave" href="../app/">Abrir la app</a>' : ""}${D.colegio.modulos.notas ? '<a class="btn btn--suave" href="../intranet/?panel">Notas de todos los cursos</a>' : ""}</div></section>`;
   }
@@ -138,7 +142,7 @@
         <section class="tarjeta ad-sec"><h2>Nombre y apariencia</h2><div class="ad-grid">
           <label class="campo">Nombre del colegio<input type="text" name="nombre" maxlength="90" value="${esc(C.nombre)}"></label>
           <label class="campo">Nombre corto (opcional)<input type="text" name="corto" maxlength="40" value="${esc(C.corto)}"></label>
-          <div class="campo">Color principal<div class="ad-color"><input type="color" name="color" value="${esc(C.color)}"><span class="ad-bajo">Botones, pestañas y menú de la intranet.</span></div></div>
+          <div class="campo">Color principal<div class="ad-color"><input type="color" name="color" value="${esc(C.color)}" aria-label="Color principal"><span class="ad-bajo">Botones, pestañas y menú de la intranet.</span></div></div>
           <div class="campo">Logo<div class="ad-logo">${logo ? `<img src="${esc(logo)}" alt="Logo del colegio">` : '<span class="ad-bajo">Sin logo</span>'}
             <label class="btn btn--suave btn--chico in-archivo">Elegir imagen<input type="file" id="adLogoArchivo" accept="image/png,image/jpeg,image/webp" hidden></label>
             ${logo ? '<button type="button" class="btn-texto" data-a="logo-quitar">Quitar</button>' : ""}</div><span class="ad-bajo">PNG o JPG, idealmente cuadrado.</span></div>
@@ -264,19 +268,42 @@
     sc.onerror = () => { xlsxListo = null; fail(new Error("No se pudo cargar el lector de Excel.")); };
     document.head.append(sc);
   }));
-  async function filasArchivo(f) {
+  // Las hojas de un archivo, con sus filas como texto y en qué fila parten (para decir «fila 12» igual que en Excel). Un .csv es una sola
+  async function hojasArchivo(f) {
+    const a = window.ARCHIVOS.leer(await f.arrayBuffer());
+    if (a.filas) return [{ hoja: "", desde: 1, filas: a.filas }];
     const X = await cargarXLSX();
-    const buf = await f.arrayBuffer();
-    const wb = X.read(buf, { type: "array", raw: false, codepage: 65001 });
-    const hoja = wb.Sheets[wb.SheetNames[0]];
-    return X.utils.sheet_to_json(hoja, { header: 1, raw: false, defval: "" }).map((r) => r.map((v) => String(v == null ? "" : v).trim()));
+    let wb;
+    try { wb = X.read(a.libro, { type: a.tipo }); }
+    catch (e) { throw new Error(/password/i.test(String(e && e.message)) ? "Ese Excel tiene contraseña. Quítasela (o guarda una copia sin contraseña) y elígelo de nuevo." : "No pude leer ese Excel. Prueba guardándolo de nuevo desde Excel como «Libro de Excel (.xlsx)»."); }
+    return wb.SheetNames.map((hoja) => { const h = wb.Sheets[hoja];
+      return { hoja, desde: h["!ref"] ? X.utils.decode_range(h["!ref"]).s.r + 1 : 1, filas: X.utils.sheet_to_json(h, { header: 1, raw: false, defval: "", blankrows: true }).map((r) => Array.from(r, (v) => String(v == null ? "" : v).trim())) }; });
   }
-  // Busca la fila de títulos y cuál columna es cuál (los nombres pueden variar)
-  function columnas(filas, reglas, clave) {
-    for (let i = 0; i < Math.min(filas.length, 15); i++) {
-      const cab = filas[i].map(norm), col = {};
-      for (const [k, re] of Object.entries(reglas)) { const j = cab.findIndex((h) => re.test(h)); if (j >= 0) col[k] = j; }
-      if (col[clave] !== undefined) return { i, col };
+  /* Las filas con datos de un archivo. De un Excel con varias hojas se lee la primera que trae los títulos (antes puede haber una
+     portada) y se dice cuáles quedaron fuera; con `todas`, se leen todas (por ejemplo, una por curso). */
+  async function leerPlanilla(f, reglas, clave, falta, todas) {
+    const con = (await hojasArchivo(f)).map((x) => ({ ...x, ...columnas(x.filas, reglas, clave) })).filter((x) => x.col);
+    if (!con.length) throw new Error(falta);
+    return { hojas: todas ? con : con.slice(0, 1), otras: todas ? [] : con.slice(1).map((x) => x.hoja), hoja: con[0].hoja, archivo: f };
+  }
+  const donde = (h, k, todas) => (todas ? `Hoja «${h.hoja}», fila ${h.desde + k}` : `Fila ${h.desde + k}`);
+  // Lo que se avisa al revisar una lista: nombres escritos distinto que ya están en el colegio, y hojas que no se leyeron
+  const htmlIguales = (l) => (!l || !l.length ? "" : `<p class="in-ayuda">${listaY(l.slice(0, 8).map(([a, b]) => `«${esc(a)}» queda como «${esc(b)}»`))}${l.length > 8 ? ` (y ${l.length - 8} más)` : ""}: ya ${l.length === 1 ? "está" : "están"} en el colegio, escrito así.</p>`);
+  const htmlNuevos = (cursos) => { const hay = new Set(D.cursos.map((x) => claveNombre(x.curso))), l = hay.size ? cursos.filter((x) => !hay.has(claveNombre(x))) : [];
+    return !l.length ? "" : `<p class="in-ayuda">Ojo: ${listaY(l.map((x) => `«${esc(x)}»`))} no ${l.length === 1 ? "está" : "están"} en la lista de cursos: se ${l.length === 1 ? "agrega como un curso nuevo" : "agregan como cursos nuevos"}. Si es uno que ya está, pero escrito de otra forma, corrígelo en el archivo.</p>`; };
+  const htmlOtras = (I, a) => (!I.otras || !I.otras.length ? "" : `<p class="in-ayuda">Ojo: leí solo la hoja «${esc(I.hoja)}». El archivo trae ${I.otras.length === 1 ? "otra lista" : "otras listas"} en ${listaY(I.otras.slice(0, 12).map((x) => `«${esc(x)}»`))}${I.otras.length > 12 ? "…" : ""}. <button type="button" class="btn-texto" data-a="${a}">Leer todas las hojas</button></p>`);
+  // Busca la fila de títulos (desde la fila `de`) y cuál columna es cuál: los nombres pueden variar. `i` es la última fila de títulos (pueden
+  // ser dos: «Nombre del estudiante» arriba y, debajo, «Paterno», «Materno» y «Nombres») y `cab`, el título de cada columna
+  const titulo = (v) => norm(v).replace(/[\s:*]+$/, "");
+  function columnas(filas, reglas, clave, de = 0, hasta = 15) {
+    const cuales = (cab) => { const col = {}; for (const [k, re] of Object.entries(reglas)) { const j = cab.findIndex((h) => re.test(h)); if (j >= 0) col[k] = j; } return col; };
+    for (let i = de; i < Math.min(filas.length, hasta); i++) {
+      const cab = filas[i].map(titulo), col = cuales(cab), j = col[clave];
+      if (j === undefined) continue;
+      const abajo = (filas[i + 1] || []).map(titulo), es = (h) => !!h && Object.values(reglas).some((re) => re.test(h));
+      if ((abajo[j] && !reglas[clave].test(abajo[j])) || Object.keys(cuales(abajo)).length < 2) return { i, col, cab };
+      const dos = Array.from({ length: Math.max(cab.length, abajo.length) }, (_, k) => (es(abajo[k]) ? abajo[k] : cab[k] || abajo[k] || ""));
+      return { i: i + 1, col: cuales(dos), cab: dos };
     }
     return null;
   }
@@ -298,8 +325,10 @@
           <label class="campo" style="margin:0">Si el archivo no trae el curso<select id="adEstCurso"><option value="">El archivo trae el curso</option>${cursos.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>
           <button type="button" class="btn-texto" data-a="est-ejemplo">Descargar planilla de ejemplo</button></div>
         ${I ? `<div class="tarjeta ad-sec" style="margin-top:1rem;background:#fbfcfd"><strong>${plural(I.buenas, "estudiante listo", "estudiantes listos")}${I.cursos.length ? ` en ${plural(I.cursos.length, "curso", "cursos")}: ${esc(I.cursos.join(", "))}` : ""}.</strong>
+            ${htmlOtras(I, "est-hojas")}${htmlIguales(I.iguales)}${htmlNuevos(I.cursos)}
+            ${I.retirados ? `<p class="in-ayuda">${plural(I.retirados, "estudiante tiene", "estudiantes tienen")} fecha de retiro: no se ${I.retirados === 1 ? "carga" : "cargan"}.</p>` : ""}
             ${I.imagen ? `<p class="in-ayuda">Trae la autorización de imagen de ${plural(I.imagen, "estudiante", "estudiantes")}: queda anotada en «Noticias».</p>` : ""}
-            ${I.malas.length ? `<p class="in-ayuda">${plural(I.malas.length, "fila tiene", "filas tienen")} problemas y no se cargan:</p><ul class="ad-malas">${I.malas.slice(0, 15).map((m) => `<li>Fila ${m.fila}: ${esc(m.motivo)}</li>`).join("")}${I.malas.length > 15 ? `<li>…y ${I.malas.length - 15} más</li>` : ""}</ul>` : ""}
+            ${I.malas.length ? `<p class="in-ayuda">${plural(I.malas.length, "fila tiene", "filas tienen")} problemas y no se ${I.malas.length === 1 ? "carga" : "cargan"}:</p><ul class="ad-malas">${I.malas.slice(0, 15).map((m) => `<li>${esc(I.lugares[m.fila - 1] || "")}: ${esc(m.motivo)}</li>`).join("")}${I.malas.length > 15 ? `<li>…y ${I.malas.length - 15} más</li>` : ""}</ul>` : ""}
             <label class="casilla" style="margin-top:.6rem"><input type="checkbox" id="adEstReemplazar"><span>En esos cursos, sacar de la lista a quien no viene en el archivo (sus notas y anotaciones se guardan)</span></label>
             <div class="in-fila-botones"><button type="button" class="btn" data-a="est-guardar"${I.buenas ? "" : " disabled"}>Guardar estudiantes</button><button type="button" class="btn btn--suave" data-a="est-cancelar">Cancelar</button></div></div>` : ""}
       </section>
@@ -319,31 +348,82 @@
     $("adEstArchivo").addEventListener("change", (e) => importarEst(e.target.files && e.target.files[0]));
     $("adEstVer").addEventListener("change", (e) => { st.estCurso = e.target.value; st.editEst = null; if (st.estCurso) verCurso(); else pintar(); });
   }
-  const REGLAS_EST = { rut: /^(rut|run|r\.u\.t|r\.u\.n|rut estudiante|run estudiante|rut alumno)/, nombre: /^(nombre completo|nombre estudiante|nombre del estudiante|nombre alumno|estudiante|alumno|nombre)$/,
-    nombres: /^nombres?$/, ap1: /^(apellido paterno|primer apellido|ap\.? paterno|paterno)$/, ap2: /^(apellido materno|segundo apellido|ap\.? materno|materno)$/, aps: /^apellidos$/,
-    curso: /^(curso|nivel y curso|curso y letra|grado)$/, correo: /^(correo|email|e-mail|mail|correo electronico|correo institucional)/,
+  // (el RUT y el correo del apoderado, que traen algunas listas, no son los del estudiante)
+  const REGLAS_EST = { rut: /^(rut|run|r\.u\.t|r\.u\.n)\b(?!.*\b(apoderad|madre|padre|tutor|prof|docente|jefe|contacto|suplente|titular))/, dv: /^(dv|d\.v\.?|dig(ito)?\.? ?ver(ificador)?\.?|digito)( (rut|run))?$/,
+    nombre: /^(nombre|nombres? completos?|nombres? (y )?apellidos?|apellidos?,? (y )?nombres?|nomina)( (de )?(del |la |los |las )?(alumn[oa]|estudiante)s?(\/as?|\(as?\))?)?$|^(alumn[oa]|estudiante)s?(\/as?|\(as?\))?$/,
+    nombres: /^nombres?( (del )?(alumno|estudiante))?$/, ap1: /^(apellido paterno|primer apellido|ap\.? paterno|paterno)( (del )?(alumno|estudiante))?$/, ap2: /^(apellido materno|segundo apellido|ap\.? materno|materno)( (del )?(alumno|estudiante))?$/, aps: /^apellidos?( (del )?(alumno|estudiante))?$/,
+    curso: /^(curso|nivel y curso|curso y letra|(desc(ripcion)?\.? ?)?grado)$/, letra: /^(letra|paralelo)( (del )?curso)?$/, retiro: /^(fecha )?(de )?retiro$/,
+    correo: /^(correo|email|e-mail|mail)(?!.*\b(apoderad|madre|padre|tutor|prof|docente|jefe|contacto|suplente|titular))/,
     imagen: /^(imagen|fotos?)$|^(autoriz\w*|uso|derechos?|permiso)\b.*\b(imagen|fotos?|fotografias?)\b/ };
   // «Autoriza imagen»: sí, no, o nada si la celda está vacía o dice otra cosa (así no cambia lo que ya estaba anotado)
   const siONo = (v) => { const t = norm(v).replace(/[.!]/g, ""); return /^(si|s|x|1|ok|true|verdadero|autoriza|autorizad[oa]|si autoriza|firmad[oa])$/.test(t) ? true : /^(no|n|0|false|falso|no autoriza|no autorizad[oa])$/.test(t) ? false : undefined; };
-  // Columnas separadas → «Apellido1 Apellido2, Nombres» (la coma ordena la lista por apellido)
-  function apellidosNombres(r, col) {
-    const ap = [col.aps !== undefined ? r[col.aps] : "", col.ap1 !== undefined ? r[col.ap1] : "", col.ap2 !== undefined ? r[col.ap2] : ""].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
-    const no = String(r[col.nombres] || "").trim();
-    return ap && no ? `${ap}, ${no}` : ap || no;
+  /* El nombre de cada fila: la columna «Nombre» o, si vienen separados, «Apellido1 Apellido2, Nombres» (la coma ordena la lista por apellido).
+     Un solo título puede ir sobre varias columnas (ARCHIVOS.columnasDe). Cuál es el apellido lo dice el título («Apellidos y nombres»); si
+     no, con tres columnas o más, los datos: los nombres de pila suelen venir de a dos. Si no se sabe, queda sin coma. */
+  function lectorNombre(filas, { i, col, cab }) {
+    const datos = filas.slice(i + 1), cols = {}, une = (r, l) => l.map((c) => String(r[c] || "").trim()).filter(Boolean).join(" "), con = (ap, no) => (ap && no ? `${ap}, ${no}` : ap || no);
+    for (const k of ["nombre", "nombres", "aps", "ap1", "ap2"]) cols[k] = col[k] === undefined ? [] : /^ap\d/.test(k) ? [col[k]] : window.ARCHIVOS.columnasDe(cab, datos, col[k]);
+    const l = cols.nombre, separados = cols.nombres.length && (cols.aps.length || cols.ap1.length || cols.ap2.length);
+    const t = l.length > 1 ? cab[l[0]] : "", dobles = (c) => datos.filter((r) => / /.test(r[c] || "")).length, n = l.length > 3 ? 2 : 1;
+    const orden = /^apellido/.test(t) ? 1 : /^nombres? (y )?apellido/.test(t) ? -1 : l.length > 2 ? dobles(l[l.length - 1]) - dobles(l[0]) : 0;
+    return (r) => (separados || !une(r, l) ? con(une(r, [...cols.aps, ...cols.ap1, ...cols.ap2]), une(r, cols.nombres))
+      : orden > 0 ? con(une(r, l.slice(0, -n)), une(r, l.slice(-n))) : orden < 0 ? con(une(r, l.slice(n)), une(r, l.slice(0, n))) : une(r, l));
   }
-  function importarEst(f) {
+  /* El curso que titula una fila («Curso: 7° básico A», «Nómina 7° básico A 2026»): hay listas con un curso debajo del otro en la misma hoja.
+     Una nota que lo nombra («pasa al 7° básico A») no es un título; tampoco la fila que trae además el `nombre` de alguien. */
+  function tituloCurso(r, nombre) {
+    const c = r.map((x) => String(x || "").trim()).filter(Boolean), k = c.findIndex((x) => /^curso\b/i.test(x));
+    if (!c.length || c.length > 4 || (k < 0 && nombre && nombre !== c[0])) return "";
+    const dice = k < 0 ? "" : c[k].replace(/^curso\s*[:-]?\s*/i, "") || c[k + 1] || "";
+    const t = (dice || c[0].replace(/^(n[oó]mina|listado|lista|alumnos|estudiantes)\b(\s+(de|del|los|las|alumnos|estudiantes|curso)\b)*\s*:?\s*/i, "")).split(/\s+[-–—·|]\s+|\s*[(|]|\s+(?=(?:19|20)\d\d\b)|\s+prof/i)[0].trim();
+    const hay = D.cursos.find((x) => claveNombre(x.curso) === claveNombre(t));
+    return hay ? hay.curso : dice && /^(\d|pre|k[ií]n|nt ?\d|[iv]+\b|primer|segund|tercer|cuart|quint|sext|s[eé]ptim|octav)/i.test(t) ? t : "";
+  }
+  // ¿Es una fila de títulos? «RUT» en una celda y «Nombre» (o los apellidos) en otra: hay estudiantes que se llaman Rut
+  const sonTitulos = (r) => { const c = r.map(titulo).filter(Boolean), es = (...k) => c.some((x) => k.some((y) => REGLAS_EST[y].test(x)));
+    return !c.some((x) => /\d{6}/.test(x.replace(/[.\s-]/g, ""))) && es("rut") && es("nombre", "nombres", "aps", "ap1"); };
+  const conRut = (r, col) => String(r[col.rut] || "").replace(/\D/g, "").length > 5;
+  // Lo que va bajo una lista y no es un estudiante («Total: 32», «Profesora jefe: …», «Firma»)
+  const NO_ES_NOMBRE = /\b(total(es)?|profesora?|docente|jefe|jefatura|inspector|inspectora|directora?|firma|fecha|nomina|matricula|hombres|mujeres|observacion(es)?)\b/;
+  // El dígito verificador puede venir en su propia columna («RUN» y «Dígito Ver.», como en las listas del Mineduc)
+  const rutDe = (r, col) => { const v = r[col.rut] || "", dv = col.dv !== undefined ? r[col.dv] || "" : ""; return dv && /^[\d.\s]+$/.test(v) ? `${v}-${dv}` : v; };
+  // Y el curso, en dos: «1° Básico» y la letra «A»
+  const cursoDe = (r, col) => { const c = r[col.curso] || "", l = col.letra !== undefined ? r[col.letra] || "" : ""; return c && /^[a-z]$/i.test(l) && !new RegExp(`(^|[^a-z])${l}$`, "i").test(norm(c)) ? `${c} ${l}` : c; };
+  const rutBien = (v) => { const t = String(v).toUpperCase().replace(/[^0-9K]/g, ""), c = t.slice(0, -1); let m = 0, k = 2; for (let j = c.length - 1; j >= 0; j--) { m += +c[j] * k; k = k === 7 ? 2 : k + 1; } const d = 11 - (m % 11); return /^\d+$/.test(c) && t.slice(-1) === (d === 11 ? "0" : d === 10 ? "K" : String(d)); };
+  function importarEst(f, todas) {
     if (!f) return;
     trabajar(async () => {
-      const filas = await filasArchivo(f), h = columnas(filas, REGLAS_EST, "rut"), cursoFijo = $("adEstCurso").value;
-      if (!h) throw new Error("No encontré la columna RUT. Revisa que el archivo tenga una fila de títulos (RUT, Nombre, Curso).");
-      const { i, col } = h;
-      if (col.curso === undefined && !cursoFijo) throw new Error("El archivo no trae la columna Curso: elige el curso en «Si el archivo no trae el curso» y vuelve a elegir el archivo.");
-      if (col.nombre === undefined && col.nombres === undefined) throw new Error("No encontré la columna Nombre (o Nombres y Apellidos).");
-      const datos = filas.slice(i + 1).map((r, k) => ({ fila: i + k + 2, rut: r[col.rut],
-        nombre: col.nombre !== undefined && r[col.nombre] ? r[col.nombre] : apellidosNombres(r, col),
-        curso: cursoFijo || r[col.curso], correo: col.correo !== undefined ? r[col.correo] : "", ...(col.imagen !== undefined && D.colegio.modulos.noticias ? { imagen: siONo(r[col.imagen]) } : {}) })).filter((x) => x.rut || x.nombre);
+      const cursoFijo = $("adEstCurso").value, lugares = [], datos = [];
+      const P = await leerPlanilla(f, REGLAS_EST, "rut", "No encontré la columna RUT. Revisa que el archivo tenga una fila de títulos (RUT, Nombre, Curso).", todas);
+      let retirados = 0;
+      for (const h of P.hojas) {
+        const { filas, i } = h, enHoja = todas ? ` en la hoja «${h.hoja}»` : "";
+        let col = h.col, nombre = lectorNombre(filas, h), enTitulo = "";
+        // Sin la columna: el curso elegido al lado del botón o, si la hoja se llama como un curso del colegio, ese; si no, el que diga el título.
+        // Con más de un curso en los títulos, van uno debajo del otro: manda cada título
+        const titulos = col.curso === undefined ? filas.map((r) => (conRut(r, h.col) ? "" : tituloCurso(r, nombre(r)))) : [], varios = new Set(titulos.filter(Boolean)).size > 1;
+        const deHoja = (!todas && cursoFijo) || (D.cursos.find((x) => claveNombre(x.curso) === claveNombre(h.hoja)) || {}).curso || cursoFijo || titulos.find(Boolean);
+        if (col.curso === undefined && !deHoja) throw new Error(`No encontré la columna Curso${enHoja}: elige el curso en «Si el archivo no trae el curso» y vuelve a elegir el archivo.`);
+        if (col.nombre === undefined && col.nombres === undefined) throw new Error(`No encontré la columna Nombre (o Nombres y Apellidos)${enHoja}.`);
+        for (let k = 0; k < filas.length; k++) {
+          const r = filas[k];
+          if (varios && titulos[k]) enTitulo = titulos[k];
+          if (k <= i || titulos[k]) continue;
+          // Los títulos de nuevo: los del curso que sigue (que puede traer otras columnas) o los de otra página
+          if (sonTitulos(r)) { const o = columnas(filas, REGLAS_EST, "rut", k, k + 1); col = o.col; nombre = lectorNombre(filas, o); k = o.i; continue; }
+          const x = { rut: rutDe(r, col), nombre: nombre(r), curso: (col.curso !== undefined && cursoDe(r, col)) || enTitulo || deHoja, correo: col.correo !== undefined ? r[col.correo] || "" : "",
+            ...(col.imagen !== undefined && D.colegio.modulos.noticias ? { imagen: siONo(r[col.imagen]) } : {}) };
+          if (!conRut(r, col) && (!/[a-z]{2}/i.test(x.nombre) || NO_ES_NOMBRE.test(norm(x.nombre)))) continue;
+          // Con fecha de retiro ya no es del curso (1900 es como algunas listas escriben «sin fecha»)
+          if (col.retiro !== undefined && /\d/.test(r[col.retiro] || "") && !/1900/.test(r[col.retiro])) { retirados++; continue; }
+          lugares.push(donde(h, k, todas)); datos.push({ fila: lugares.length, ...x });
+        }
+      }
+      // Sin su dígito verificador, el último número pasaría por él: casi todos saldrían malos, y uno de cada once, con el RUT de otra persona
+      const pelados = datos.filter((x) => /^[\d.\s]+$/.test(x.rut));
+      if (pelados.length > 1 && pelados.filter((x) => !rutBien(x.rut)).length * 2 > pelados.length) throw new Error("Los RUT vienen sin el dígito verificador (lo que va después del guion). Agrégalo en el archivo, junto al RUT o en otra columna con el título «DV», y elígelo de nuevo.");
       const j = await pedir("/colegio/estudiantes/importar", { filas: datos });
-      st.impEst = { ...j, datos }; pintar();
+      st.impEst = { ...j, datos, lugares, retirados, otras: P.otras, hoja: P.hoja, archivo: f }; pintar();
     });
   }
   async function verCurso() {
@@ -371,8 +451,9 @@
         <div class="ad-subir"><label class="btn in-archivo">Elegir archivo<input type="file" id="adProfArchivo" accept=".xlsx,.xls,.ods,.csv,.txt" hidden></label>
           <button type="button" class="btn-texto" data-a="prof-ejemplo">Descargar planilla de ejemplo</button></div>
         ${I ? `<div class="tarjeta ad-sec" style="margin-top:1rem;background:#fbfcfd"><strong>${plural(I.buenas, "profesor listo", "profesores listos")}.</strong>
-          ${I.malas.length ? `<ul class="ad-malas">${I.malas.slice(0, 15).map((m) => `<li>Fila ${m.fila}: ${esc(m.motivo)}</li>`).join("")}</ul>` : ""}
-          ${I.cursosNuevos.length ? `<p class="in-ayuda">Ojo: ${esc(I.cursosNuevos.join(", "))} no ${I.cursosNuevos.length === 1 ? "está" : "están"} en la lista de cursos. Revisa que se escriban igual que en «Cursos».</p>` : ""}
+          ${htmlOtras(I, "prof-hojas")}${htmlIguales(I.iguales)}
+          ${I.malas.length ? `<p class="in-ayuda">${plural(I.malas.length, "correo tiene", "correos tienen")} problemas y no se ${I.malas.length === 1 ? "carga" : "cargan"}:</p><ul class="ad-malas">${I.malas.slice(0, 15).map((m) => `<li>${esc(I.lugares[m.fila - 1] || "")}: ${esc(m.motivo)}</li>`).join("")}${I.malas.length > 15 ? `<li>…y ${I.malas.length - 15} más</li>` : ""}</ul>` : ""}
+          ${I.cursosNuevos.length ? `<p class="in-ayuda">Ojo: ${esc(I.cursosNuevos.join(", "))} no ${I.cursosNuevos.length === 1 ? "está" : "están"} en la lista de cursos. Si es el mismo curso con otro nombre, corrígelo en el archivo.</p>` : ""}
           <div class="in-fila-botones"><button type="button" class="btn" data-a="prof-guardar-imp"${I.buenas ? "" : " disabled"}>Guardar profesores</button><button type="button" class="btn btn--suave" data-a="prof-cancelar-imp">Cancelar</button></div></div>` : ""}
       </section>
       ${D.correoListo ? "" : '<p class="insp__msg insp__msg--error">El envío de correos no está activo: los profesores no pueden recibir el código para entrar la primera vez.</p>'}`;
@@ -402,31 +483,32 @@
     return E;
   }
   const REGLAS_PROF = { correo: /^(correo|email|e-mail|mail|correo electronico|correo institucional)/, nombre: /^(nombre|nombre completo|profesor|profesora|docente)/, curso: /^(curso|cursos)$/, asig: /^(asignaturas?|ramos?|subsectores?)$/, admin: /^(administracion|admin)$/, directivo: /^(directivo|directiva|equipo directivo)$/ };
-  function importarProf(f) {
+  function importarProf(f, todas) {
     if (!f) return;
     trabajar(async () => {
-      const filas = await filasArchivo(f), h = columnas(filas, REGLAS_PROF, "correo");
-      if (!h) throw new Error("No encontré la columna Correo. Revisa la fila de títulos (Correo, Nombre, Curso, Asignaturas).");
-      const { i, col } = h, porCorreo = new Map(), cursosLista = new Set(D.cursos.map((x) => x.curso)), nuevos = new Set();
-      filas.slice(i + 1).forEach((r, k) => {
+      const P = await leerPlanilla(f, REGLAS_PROF, "correo", "No encontré la columna Correo. Revisa la fila de títulos (Correo, Nombre, Curso, Asignaturas).", todas);
+      const porCorreo = new Map(), lugares = [], cursosLista = new Set(D.cursos.map((x) => claveNombre(x.curso))), nuevos = new Set();
+      for (const h of P.hojas) { const { filas, i, col } = h; filas.slice(i + 1).forEach((r, k) => {
         const correo = String(r[col.correo] || "").trim().toLowerCase();
         if (!correo) return;
-        const p = porCorreo.get(correo) || { fila: i + k + 2, correo, nombre: "", cursos: [], asignaturas: {} };
+        if (!porCorreo.has(correo)) lugares.push(donde(h, i + 1 + k, todas));
+        const p = porCorreo.get(correo) || { fila: lugares.length, correo, nombre: "", cursos: [], asignaturas: {} };
         if (col.nombre !== undefined && r[col.nombre]) p.nombre = r[col.nombre];
         if (col.admin !== undefined && r[col.admin]) p.admin = /^(s|si|sí|x|1|true)$/i.test(r[col.admin]);
         if (col.directivo !== undefined && r[col.directivo]) p.directivo = /^(s|si|sí|x|1|true)$/i.test(r[col.directivo]);
         const cu = col.curso !== undefined ? String(r[col.curso] || "").replace(/\s+/g, " ").trim() : "";
         if (cu) {
           if (!p.cursos.includes(cu)) p.cursos.push(cu);
-          if (!cursosLista.has(cu)) nuevos.add(cu);
+          if (!cursosLista.has(claveNombre(cu))) nuevos.add(cu);
           const as = col.asig !== undefined ? String(r[col.asig] || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean) : [];
           if (as.length) p.asignaturas[cu] = [...new Set([...(p.asignaturas[cu] || []), ...as])];
         }
         porCorreo.set(correo, p);
-      });
+      }); }
       const lista = [...porCorreo.values()];
+      if (!lista.length) throw new Error("El archivo no trae profesores: la columna Correo está vacía.");
       const j = await pedir("/colegio/profesores/importar", { profesores: lista });
-      st.impProf = { ...j, lista, cursosNuevos: [...nuevos] }; pintar();
+      st.impProf = { ...j, lista, lugares, cursosNuevos: [...nuevos], otras: P.otras, hoja: P.hoja, archivo: f }; pintar();
     });
   }
 
@@ -439,6 +521,8 @@
     try { st.app = await pedir("/colegio/app"); } catch (e) { if (e && e.salir) { pintarSinSesion(); return; } st.app = { error: (e && e.message) || "No se pudo cargar." }; }
     if (st.tab === "app") pintar();
   }
+  // El último problema con las notificaciones, si fue en estos dos días (las que no salen se intentan de nuevo durante una hora)
+  const errorEnvio = (x) => (!x || !(x.t > Date.now() - 2 * 864e5) ? "" : `El ${esc(fechaHora(x.t))}, el servicio de notificaciones del celular (Google o Apple) ${x.estado === 429 || x.estado >= 500 ? "no respondió: se intentó de nuevo solo" : `rechazó un envío (error ${esc(x.estado)}): si se repite, avísale a quien instaló la intranet`}.`);
   function pintarApp(c) {
     const A = st.app, mo = D.colegio.modulos;
     if (!D.planApp) {
@@ -463,7 +547,7 @@
           <div><strong>${A.celulares}</strong>celulares con avisos</div>
           <div><strong>${A.avisos}</strong>avisos publicados este año</div></div>
         <p class="in-ayuda" style="margin-top:.8rem">Dirección de la app: <a href="../app/" target="_blank" rel="noopener"><strong>${esc(urlApp())}</strong></a> <button type="button" class="btn-texto" data-a="app-copiar">Copiar</button></p>
-        ${E && E.ultimo ? `<p class="ad-bajo">Último envío de notificaciones: ${esc(fechaHora(E.ultimo))}${E.ok ? ` (${plural(E.ok, "enviada", "enviadas")})` : ""}${E.error ? ". Hubo un error: " + esc(E.error) : ""}.</p>` : ""}
+        ${E && E.ultimo ? `<p class="ad-bajo">Último envío de notificaciones: ${esc(fechaHora(E.ultimo))}${E.ok ? ` (${plural(E.ok, "enviada", "enviadas")} en total)` : ""}. ${errorEnvio(E.error)}</p>` : ""}
         ${mo.notas && !mo.appNotas ? '<p class="ad-bajo">Las notas no se ven en la app (lo cambias en «Colegio»).</p>' : ""}</section>
       ${C ? htmlCodigos(C) : ""}
       <section class="tarjeta ad-sec"><h2>Códigos por curso</h2>
@@ -667,7 +751,7 @@
         <tbody>${st.faltas.map(fila).join("")}</tbody></table></div>
         <div class="in-fila-botones" style="margin-top:1rem"><button type="button" class="btn btn--suave" data-a="falta-agregar">+ Agregar una falta</button><button type="button" class="btn" data-a="falta-guardar">Guardar el reglamento</button></div></section>
       <section class="tarjeta ad-sec ad-form"><h2>Pegar desde Excel</h2><p class="in-ayuda">Copia desde Excel cuatro columnas: código, gravedad (leve, grave o gravísima), nombre corto y texto. Reemplaza la lista de arriba (después toca «Guardar el reglamento»).</p>
-        <textarea id="adFaltasPegar" rows="5" placeholder="L1&#9;leve&#9;Atraso a la sala&#9;Llegar tarde a la sala sin justificación."></textarea>
+        <textarea id="adFaltasPegar" rows="5" aria-label="Las cuatro columnas copiadas de Excel" placeholder="L1&#9;leve&#9;Atraso a la sala&#9;Llegar tarde a la sala sin justificación."></textarea>
         <div class="in-fila-botones"><button type="button" class="btn btn--suave" data-a="falta-pegar">Usar lo pegado</button>${D.faltasPropias ? '<button type="button" class="btn-texto" data-a="falta-ejemplo">Volver a las faltas de ejemplo</button>' : ""}</div></section>`;
   }
   function leerFaltas() {
@@ -675,13 +759,29 @@
   }
 
   /* ---------- Respaldo ---------- */
+  // La copia de cada noche: cuál fue la última completa y si algo anda mal
+  const LISTAS = { colegio: "la configuración", estudiantes: "los estudiantes", profesores: "los profesores", jefaturas: "las jefaturas", apoyos: "los apoyos", salas: "el orden de las salas", orden_lista: "el orden de las listas", evaluaciones: "las notas", anotaciones: "las anotaciones", entrevistas: "las entrevistas",
+    fechas_curso: "la agenda", avisos: "los avisos", autorizacion_imagen: "las autorizaciones de imagen", materiales: "la lista de materiales", noticias: "las noticias", noticias_fotos: "la lista de fotos de las noticias" };
+  function copias() {
+    const R = D.respaldo;
+    if (!R || !R.dia) return { texto: "La primera se hace esta noche.", mal: "" };
+    const fallas = R.listo ? R.fallas || [] : [], dias = R.ultima ? Math.round((Date.parse(hoyIso()) - Date.parse(R.ultima)) / 864e5) : 0;
+    const mal = fallas.length ? `La última copia automática no pudo guardar ${listaY(fallas.map((k) => LISTAS[k] || k))}.` : dias > 2 ? `Hace ${dias} días que no se completa la copia automática.` : "";
+    return { texto: (R.ultima ? `La última copia completa es del ${fechaIso(R.ultima)}.` : "Todavía no hay una copia completa.") + (R.listo ? "" : " La de hoy está en curso."), mal: mal && `${mal} Descarga una copia y avísale a quien instaló la intranet.` };
+  }
+  // La copia que se descarga termina en "completo":true: si se corta en el camino, no se entrega a medias
+  async function bajarCopia() {
+    const t = await pedir("/colegio/respaldo", {}, true);
+    if (!/"completo":true\}\s*$/.test(t.slice(-60))) throw new Error("La copia llegó cortada y no sirve: no se descargó. Inténtalo de nuevo y, si se repite, avísale a quien instaló la intranet.");
+    descargar(`respaldo-intranet-${hoyIso()}.json`, t, "application/json");
+  }
   function pintarRespaldo(c) {
-    const R = D.respaldo, reg = st.registro;
+    const K = copias(), reg = st.registro;
     c.innerHTML = `<h1 class="in-h1">Respaldo y registro</h1>
       <section class="tarjeta ad-sec"><h2>Copia de todo</h2>
         <p class="in-ayuda">Descarga un archivo con todos los datos del colegio (listas, notas, apoyos, anotaciones, entrevistas, agenda, noticias y la lista del banco de materiales). Incluye datos personales: guárdalo en un lugar seguro.${D.driveListo ? " Los archivos de los materiales y las fotos de las noticias no van en esta copia: están en el Google Drive del colegio." : ""}</p>
         <button type="button" class="btn" data-a="respaldo">Descargar copia</button>
-        <p class="in-ayuda">Además, el servidor hace una copia automática cada noche (se guardan 30 días) y guarda la versión anterior de cada evaluación, apoyo y entrevista antes de cambiarla (4 meses).${R && R.dia ? ` Última copia automática: ${esc(R.dia)}${R.listo ? "" : " (en curso)"}.` : ""}</p></section>
+        <p class="in-ayuda">Además, el servidor hace una copia automática cada noche (se guardan 30 días) y guarda la versión anterior de cada evaluación, apoyo y entrevista antes de cambiarla (4 meses). ${esc(K.texto)}</p>${K.mal ? `<p class="insp__msg insp__msg--error" style="margin:.8rem 0 0">${esc(K.mal)}</p>` : ""}</section>
       <section class="tarjeta ad-sec"><h2>Registro de cambios de la administración</h2>
         ${!reg ? '<p class="vacio">Cargando…</p>' : reg.length ? `<div class="ad-marco"><table class="ad-tabla"><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th></tr></thead><tbody>${reg.map((x) => `<tr><td>${esc(fechaHora(x.t))}</td><td>${esc(x.correo)}</td><td>${esc(x.accion)}${x.detalle ? `<br><span class="ad-bajo">${esc(x.detalle)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="in-ayuda">Aún no hay cambios.</p>'}</section>
       <p class="ad-bajo">Versión ${esc(D.version)}.</p>`;
@@ -742,6 +842,8 @@
     }
     // Estudiantes
     if (a === "est-ejemplo") { const im = D.colegio.modulos.noticias; descargar("estudiantes-ejemplo.csv", `﻿RUT;Nombre;Curso;Correo${im ? ";Autoriza imagen" : ""}\n11.111.111-1;Apellido Apellido, Nombres;1° básico A;${im ? ";sí" : ""}\n`); return; }
+    if (a === "est-hojas") { importarEst(st.impEst.archivo, true); return; }
+    if (a === "prof-hojas") { importarProf(st.impProf.archivo, true); return; }
     if (a === "est-cancelar") { st.impEst = null; pintar(); return; }
     if (a === "est-guardar") {
       const I = st.impEst, reemplazar = $("adEstReemplazar").checked;
@@ -784,8 +886,19 @@
     if (a === "prof-invitar" || a === "prof-invitar-todos") {
       const correos = a === "prof-invitar" ? [b.dataset.c] : D.profesores.filter((p) => !p.activo).map((p) => p.correo);
       if (a === "prof-invitar-todos" && !confirm(`¿Enviar la invitación por correo a ${plural(correos.length, "profesor/a", "profesores")}?`)) return;
-      trabajar(async () => { const j = await pedir("/colegio/profesores/invitar", { correos }); await cargar(true); pintar();
-        msg(j.fallidos.length ? `Envié ${j.enviados}; no pude enviar a: ${j.fallidos.join(", ")}.` : `Listo: envié ${plural(j.enviados, "invitación", "invitaciones")}.`, j.fallidos.length ? "error" : "ok"); });
+      // De a 10: cada correo toma unos segundos y, si se corta a la mitad, se sabe cuántas alcanzaron a salir
+      trabajar(async () => {
+        const fallidos = [];
+        let enviados = 0, corte = null;
+        for (let k = 0; k < correos.length && !corte; k += 10) {
+          if (correos.length > 10) msg(`Enviando las invitaciones: van ${k} de ${correos.length}. No cierres esta página…`, "ok");
+          try { const j = await pedir("/colegio/profesores/invitar", { correos: correos.slice(k, k + 10) }); enviados += j.enviados; fallidos.push(...j.fallidos); }
+          catch (e) { if (!enviados || (e && e.salir)) throw e; corte = e; }
+        }
+        await cargar(true).catch(() => {}); pintar();
+        const mal = fallidos.length ? ` No pude enviar a: ${fallidos.slice(0, 10).join(", ")}${fallidos.length > 10 ? ` y ${fallidos.length - 10} más` : ""}.` : "";
+        msg(corte ? `Envié ${plural(enviados, "invitación", "invitaciones")} y ahí se cortó (${corte.message}).${mal} Toca de nuevo «Invitar a los que no han entrado» más tarde.` : `${mal ? "Envié" : "Listo: envié"} ${plural(enviados, "invitación", "invitaciones")}.${mal}`, corte || mal ? "error" : "ok");
+      });
       return;
     }
     if (a === "prof-cancelar-imp") { st.impProf = null; pintar(); return; }
@@ -869,7 +982,7 @@
     if (a === "falta-quitar") { st.faltas.splice(i, 1); pintar(); return; }
     if (a === "falta-pegar") {
       const g = (v) => { const n = norm(v); return n.startsWith("gravisim") ? "gravisima" : n.startsWith("grave") ? "grave" : n.startsWith("leve") ? "leve" : ""; };
-      const l = $("adFaltasPegar").value.split("\n").map((x) => x.split("\t").map((y) => y.trim())).filter((x) => x.length >= 3 && g(x[1]));
+      const l = window.ARCHIVOS.separar($("adFaltasPegar").value, "\t").filter((x) => x.length >= 3 && g(x[1]));
       if (!l.length) { msg("No encontré faltas en lo pegado. Copia cuatro columnas desde Excel: código, gravedad, nombre corto y texto."); return; }
       st.faltas = l.map((x) => ({ c: x[0], g: g(x[1]), corto: x[2], texto: x[3] || x[2] }));
       pintar(); msg(`Leí ${plural(st.faltas.length, "falta", "faltas")}. Revisa y toca «Guardar el reglamento».`, "ok"); return;
@@ -884,7 +997,7 @@
       return;
     }
     if (a === "respaldo") {
-      trabajar(async () => { const j = await pedir("/colegio/respaldo"); descargar(`respaldo-intranet-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(j, null, 1), "application/json"); st.registro = null; cargarRegistro(); msg("Listo: se descargó la copia. Guárdala en un lugar seguro.", "ok"); });
+      trabajar(async () => { await bajarCopia(); st.registro = null; cargarRegistro(); msg("Listo: se descargó la copia. Guárdala en un lugar seguro.", "ok"); });
     }
   });
 

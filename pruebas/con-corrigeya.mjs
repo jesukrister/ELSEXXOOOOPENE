@@ -2,7 +2,7 @@
 // Sirve los archivos de una copia local de CorrigeYa como https://corrigeya.cl y los abre en Chromium dentro de la
 // intranet: conexión, cursos y lista, membrete, dos profes en el mismo computador, teclado de fórmulas y celular.
 //   CORRIGEYA=/ruta/a/corrigeya node pruebas/con-corrigeya.mjs
-// Sin CORRIGEYA no hace nada (no corre en «Actualizar los colegios»). Guarda capturas en capturas/6x-*.png.
+// Sin CORRIGEYA no hace nada (no corre en «Actualizar los colegios»). Guarda capturas en capturas/6x-*.png (o en la carpeta CAPTURAS).
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,8 +13,7 @@ if (!APP || !fs.existsSync(path.join(APP, "app", "index.html"))) {
 }
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { api, entrar, env, w, rutDe, NOMBRES, APELLIDOS, prueba, resumen, ORIGEN } = await import("./arnes.mjs");
-const SALIDA = new URL("../capturas/", import.meta.url).pathname;
-fs.mkdirSync(SALIDA, { recursive: true });
+const { CARPETA: SALIDA } = await import("./legible.mjs");
 
 // ---------- Colegio inventado ----------
 const adm = await entrar("direccion@colegio-ejemplo.test", "Direccion.2026");

@@ -3,8 +3,8 @@
 //   node scripts/actualizar-todos.mjs            todos
 //   node scripts/actualizar-todos.mjs --solo x   solo ese colegio
 //   node scripts/actualizar-todos.mjs --sin-pruebas
-import { spawnSync } from "node:child_process";
-import { argumentos, leerColegios, escribirConfig, wrangler, revisarEstado, urlDe, versionCodigo, RAIZ } from "./comun.mjs";
+import { argumentos, leerColegios, escribirConfig, wrangler, revisarEstado, urlDe, versionCodigo } from "./comun.mjs";
+import { probar } from "./probar.mjs";
 
 const a = argumentos();
 const solo = String(a.solo || process.env.SOLO || "").trim();
@@ -12,12 +12,7 @@ const version = versionCodigo();
 
 if (!a["sin-pruebas"]) {
   console.log("Pruebas…");
-  for (const prueba of ["pruebas/api.test.mjs", "pruebas/app.test.mjs", "pruebas/materiales.test.mjs", "pruebas/noticias.test.mjs"]) {
-    const p = spawnSync(process.execPath, ["--no-warnings", prueba], { cwd: RAIZ, encoding: "utf8" });
-    const fin = (p.stdout || "").trim().split("\n").pop();
-    console.log(`  ${prueba}: ${fin}`);
-    if (p.status !== 0) { console.error((p.stdout || "") + (p.stderr || "") + "\n✗ Hay pruebas que fallan: no se publicó nada."); process.exit(1); }
-  }
+  if (!(await probar())) { console.error("\n✗ Hay pruebas que fallan: no se publicó nada."); process.exit(1); }
 }
 
 const colegios = leerColegios().filter((c) => !solo || c.slug === solo);

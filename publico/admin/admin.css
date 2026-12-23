@@ -3,11 +3,11 @@
 .ad-contenido { max-width: 1100px; }
 .ad-contenido .in-h1 { margin: 0 0 .9rem; }
 .ad-pasos li { margin-bottom: .45rem; }
-.ad-pasos a { color: var(--tinta); text-decoration-color: var(--primario); text-underline-offset: 3px; }
+.ad-pasos a { color: var(--tinta); text-decoration-color: var(--primario-linea); text-underline-offset: 3px; }
 .ad-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 1.25rem; padding: .35rem; background: #eef0f3; border-radius: 14px; }
 .ad-tab { flex: 1 1 auto; min-height: 44px; padding: .55rem .6rem; border: 0; border-radius: 10px; background: transparent; color: var(--tinta); font: 600 .95rem/1.2 var(--sans); cursor: pointer; text-decoration: none; text-align: center; }
 .ad-tab:hover { background: #fff; }
-.ad-tab[aria-current="page"] { background: var(--primario); color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .2); }
+.ad-tab[aria-current="page"] { background: var(--primario); color: var(--sobre-primario); box-shadow: 0 1px 2px rgba(16, 24, 40, .2); }
 .ad-sec { margin-bottom: 1.25rem; }
 .ad-sec h2 { margin: 0 0 .6rem; font-size: 1.15rem; }
 .ad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .9rem 1.1rem; }
@@ -28,6 +28,7 @@
 .ad-tabla tr:last-child td { border-bottom: 0; }
 .ad-tabla .ad-num { text-align: right; white-space: nowrap; }
 .ad-tabla .ad-acc { white-space: nowrap; text-align: right; }
+.ad-acc .btn-texto[data-a="cur-subir"], .ad-acc .btn-texto[data-a="cur-bajar"] { min-width: 2.5rem; text-align: center; }
 .ad-chip { display: inline-block; margin: 0 .25rem .25rem 0; padding: .1rem .55rem; border-radius: 999px; background: #eef0f3; font-size: .82rem; font-weight: 600; }
 .ad-chip--si, .ad-chip--no { white-space: nowrap; }
 .ad-chip--si { background: #dcfae6; color: #067647; }
@@ -87,7 +88,7 @@
 .ad-tres label:has(input:checked) { background: #e4e7ec; }
 .ad-tres label[data-v="si"]:has(input:checked) { background: #dcfae6; color: #067647; }
 .ad-tres label[data-v="no"]:has(input:checked) { background: #fee4e2; color: #912018; }
-.ad-tres label:has(input:focus-visible) { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--primario) 55%, transparent); }
+.ad-tres label:has(input:focus-visible) { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--primario-linea) 55%, transparent); }
 p.ad-inter { margin: 0; }
 .in-ayuda + .ad-marco { margin-top: .8rem; }
 @media (max-width: 700px) {
@@ -99,13 +100,13 @@ p.ad-inter { margin: 0; }
   .ad-tabla--imagen td[data-l]::before { content: none; }
 }
 .ad-sec h2 .ad-chip { margin-left: .3rem; vertical-align: .12em; }
-.ad-sec p a, .ad-inter a { color: var(--primario); }
+.ad-sec p a, .ad-inter a { color: var(--primario-texto); }
 /* Banco de materiales: los dos interruptores y los pasos para conectar el Google Drive */
 .ad-inter { padding: .8rem 0; border-top: 1px solid var(--linea); }
 p + .ad-inter { margin-top: .7rem; }
 .ad-inter:last-child { padding-bottom: .1rem; }
 #adMatDrive > * + * { margin-top: .7rem; }
-#adMatDrive a:not(.btn) { color: var(--primario); }
+#adMatDrive a:not(.btn) { color: var(--primario-texto); }
 #adMatDrive h2 .ad-chip { margin-left: .3rem; vertical-align: .12em; }
 .ad-guia .insp__msg { margin-top: .6rem; }
 .ad-guia { display: grid; gap: 1rem; margin: 1rem 0; padding: 0; list-style: none; counter-reset: paso; }
@@ -115,7 +116,7 @@ p + .ad-inter { margin-top: .7rem; }
 .ad-conectar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .5rem; }
 .ad-conectar .campo { flex: 1 1 18rem; margin: 0; }
 .ad-form input[type="url"] { width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--linea-fuerte); border-radius: 10px; font: 400 1rem/1.35 var(--sans); background: #fff; color: var(--tinta); }
-.ad-ver summary { width: fit-content; padding: .3rem 0; color: var(--primario); font-weight: 600; cursor: pointer; }
+.ad-ver summary { width: fit-content; padding: .3rem 0; color: var(--primario-texto); font-weight: 600; cursor: pointer; }
 .ad-ver[open] { display: grid; gap: .8rem; }
 .ad-form .ad-ver textarea { font: 400 .82rem/1.45 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
 .ad-sec h3 { margin: 1.1rem 0 .3rem; font-size: 1.05rem; }

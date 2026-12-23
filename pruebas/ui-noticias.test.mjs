@@ -8,16 +8,16 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
 import { api, entrar, servir, w, env, sq, drives, rutDe, NOMBRES, APELLIDOS, prueba, resumen } from "./arnes.mjs";
 import { crearDrive } from "./drive-falso.mjs";
+import { COLOR, CARPETA as CAPTURAS, revisor, recienEstrenado } from "./legible.mjs";
 
-const CAPTURAS = new URL("../capturas/", import.meta.url).pathname, FOTO = (n) => new URL(`./fotos/${n}.jpg`, import.meta.url).pathname;
-fs.mkdirSync(CAPTURAS, { recursive: true });
+const legible = revisor(), FOTO = (n) => new URL(`./fotos/${n}.jpg`, import.meta.url).pathname;
 const C7 = "7° básico A", C8 = "8° básico A", LEN = "Lenguaje y Comunicación", MAT = "Matemática", DIR = "direccion@colegio-ejemplo.test";
 const uno = (sql, ...a) => sq.prepare(sql).get(...a), noticia = (id) => uno("SELECT * FROM noticias WHERE id = ?", id), porTitulo = (t) => uno("SELECT * FROM noticias WHERE datos LIKE ? ORDER BY t DESC", `%${t}%`);
 const enDias = (n) => { const d = new Date(Date.now() + n * 864e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 
 // ---------- Un colegio inventado ----------
 const adm = await entrar(DIR, "Direccion.2026");
-const COLEGIO = { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: "#2d6a4f", logo: "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64"),
+const COLEGIO = { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: COLOR, logo: "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64"),
   cursos: ["5° básico A", "6° básico A", C7, C8, "1° medio A", "2° medio A"].map((nombre) => ({ nombre, asignaturas: [] })) };
 await api("/colegio/guardar", { sesion: adm, colegio: COLEGIO });
 await api("/colegio/estudiantes/importar", { sesion: adm, guardar: true, filas: NOMBRES.slice(0, 16).map((n, i) => { const [a1, a2] = APELLIDOS[i % 10].split(" "); return { rut: rutDe(25000000 + i), nombre: `${a1} ${a2}, ${n}`, curso: i < 10 ? C7 : C8, ...(i < 10 ? {} : { imagen: true }) }; }) });
@@ -38,7 +38,7 @@ const errores = [], celular = { viewport: { width: 390, height: 844 }, isMobile:
 async function pagina(nombre, opciones = {}) {
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, serviceWorkers: "block", locale: "es-CL", timezoneId: "America/Santiago", permissions: ["clipboard-read", "clipboard-write", "notifications"], ...opciones });
   await ctx.route((u) => u.origin !== origen, (r) => r.abort());
-  await ctx.addInitScript(() => { if (window.Notification) Object.defineProperty(Notification, "permission", { get: () => "default" }); });
+  await recienEstrenado(ctx);
   const p = await ctx.newPage(); p.setDefaultTimeout(8000);
   p.on("pageerror", (e) => errores.push(`${nombre}: ${e.message}`));
   p.on("console", (m) => { if (m.type() === "error" && !/net::|status of (4|5)\d\d/.test(m.text())) errores.push(`${nombre}: ${m.text()}`); });
@@ -66,7 +66,7 @@ async function app(e, rol, opciones = celular) {
 async function foto(p, n, completa = true) {
   const v = p.viewportSize();
   if (completa) { await p.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); }); await p.setViewportSize({ width: v.width, height: Math.max(v.height, Math.min(2600, await p.evaluate(() => document.documentElement.scrollHeight))) }); await p.waitForTimeout((await p.$(".not-tira")) ? 900 : 350); }
-  await p.screenshot({ path: CAPTURAS + n + ".png" });
+  await legible.mirar(p, n); await p.screenshot({ path: CAPTURAS + n + ".png" });
   if (completa) await p.setViewportSize(v);
 }
 const texto = (p, s = "body") => p.textContent(s);
@@ -84,7 +84,7 @@ function medidas(b) {
   return "?";
 }
 // Un lienzo dibujado de verdad: sin transparencias y con varios colores
-const dibujado = (p, s) => p.waitForFunction((d) => { const c = document.querySelector(d); if (!c || !c.width) return false; const x = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, v = new Set(); for (let i = 0; i < x.length; i += 4 * 997) { if (x[i + 3] < 255) return false; v.add(x[i] + "," + x[i + 1] + "," + x[i + 2]); } return v.size >= 4; }, s).then(() => true, () => false);
+const dibujado = (p, s) => p.waitForFunction((d) => { const c = document.querySelector(d); if (!c || !c.width) return false; const x = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, v = new Set(); for (let i = 3; i < x.length; i += 4) if (x[i] < 255) return false; for (let i = 0; i < x.length; i += 4 * 997) { v.add(x[i] + "," + x[i + 1] + "," + x[i + 2]); } return v.size >= 4; }, s, { polling: 100 }).then(() => true, () => false);
 const ve = async (p, h, s) => { await p.goto(origen + "/intranet/" + h); await p.waitForSelector(s); };
 async function escribe(p, diseno, campos) {
   await ve(p, "#v=noticias&k=nueva", ".not-editor");
@@ -161,7 +161,7 @@ await carmen.click(".not-marcados .not-chip--devuelta"); prueba("se quita con un
 await carmen.check("[data-otros]", { force: true }); await carmen.fill("[data-texto]", "Participó todo el taller de ciencias.\nLas próximas en salir son las acelgas.");
 await carmen.click("[data-n=diseno][data-v=titular]"); prueba("al cambiar de diseño el texto pasa de uno a otro", (await carmen.inputValue("#not-titulo")).startsWith("El huerto") && !(await carmen.$(".not-foco")));
 await carmen.click("[data-n=diseno][data-v=foto]"); prueba("…y la foto y lo marcado siguen ahí al volver", !!(await carmen.$(".not-foco")) && (await carmen.$$(".not-marcados button")).length === 1);
-for (const f of ["historia", "web", "carta", "post"]) { await carmen.click(`[data-n=formato][data-v=${f}]`); if (!(await dibujado(carmen, ".not-hoja canvas"))) prueba(`vista previa en ${f}`, false); }
+for (const f of ["historia", "web", "carta", "post"]) { await carmen.click(`[data-n=formato][data-v=${f}]`); prueba(`la vista previa en «${f}» queda pintada hasta el borde`, await dibujado(carmen, ".not-hoja canvas")); }
 await foto(carmen, "81-noticias-editor");
 await carmen.click("[data-n=enviar-ya]"); await aviso(carmen, "se envía con su foto", /Enviada/);
 const idHuerto = porTitulo("lechugas").id; prueba("la foto quedó en el Drive del colegio", g.vivos().filter((x) => /\.jpg/.test(x)).length === 1, g.vivos());
@@ -271,11 +271,12 @@ await cel.evaluate(() => { document.documentElement.dataset.letra = "1"; }); awa
 console.log("Con un color claro y al apagarlas");
 await api("/colegio/guardar", { sesion: adm, colegio: { color: "#ffd400" } }); await jorge.goto(origen + "/intranet/"); await jorge.reload(); await jorge.waitForSelector("#inMenu .in-menu__grupo", { state: "attached" });
 await ve(jorge, "#v=noticias&k=nueva", ".not-editor"); const pares = await jorge.evaluate(() => { const N = window.NOTICIAS, P = N.paleta("#ffd400"); return Object.fromEntries(Object.entries(P).filter(([, v]) => typeof v === "string").map(([k, v]) => [k, v])); }); await jorge.fill("#not-titulo", "Con un color claro igual se lee"); await jorge.waitForTimeout(900); await foto(jorge, "93-noticias-color-claro"); prueba("el diseño toma el color nuevo del colegio", Object.keys(pares).length > 0 && (await dibujado(jorge, ".not-hoja canvas")), pares);
-jorge.acepta = true; await api("/colegio/guardar", { sesion: adm, colegio: { color: "#2d6a4f" } });
+jorge.acepta = true; await api("/colegio/guardar", { sesion: adm, colegio: { color: COLOR } });
 const guardadas = uno("SELECT COUNT(*) AS n FROM noticias").n; await admin.goto(origen + "/admin/#inicio"); await admin.goto(origen + "/admin/#noticias"); await admin.waitForSelector("[data-a=not-modulo]"); await admin.uncheck("[data-a=not-modulo][value=noticias]"); await admin.waitForSelector("#adMsg .insp__msg--ok");
 prueba("al apagarlas se cierra la página pública de inmediato", (await publica("/noticias/")).status === 404 && (await publica("/noticias/" + idAviso)).status === 404);
 await hijo.reload(); await hijo.waitForSelector(".ap-tab"); prueba("…salen de la app", !(await hijo.$(".ap-tab[data-v=noticias]"))); prueba("…y de la intranet, sin borrar nada", (await api("/curso/noticias", { sesion: ses.carmen }))[0] === 403 && uno("SELECT COUNT(*) AS n FROM noticias").n === guardadas);
 
 await navegador.close(); await cerrar();
+legible.probar(prueba);
 prueba("sin errores de JavaScript en las páginas", errores.length === 0, errores.slice(0, 6));
 resumen();

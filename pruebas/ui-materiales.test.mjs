@@ -9,15 +9,15 @@ import os from "node:os";
 import path from "node:path";
 import { api, entrar, servir, sq, drives, rutDe, NOMBRES, APELLIDOS, prueba, resumen } from "./arnes.mjs";
 import { crearDrive, pdfDePrueba, zipDePrueba } from "./drive-falso.mjs";
+import { COLOR, CARPETA as CAPTURAS, revisor, recienEstrenado } from "./legible.mjs";
 
-const CAPTURAS = new URL("../capturas/", import.meta.url).pathname, TEMPORAL = fs.mkdtempSync(path.join(os.tmpdir(), "materiales-"));
-fs.mkdirSync(CAPTURAS, { recursive: true });
+const legible = revisor(), TEMPORAL = fs.mkdtempSync(path.join(os.tmpdir(), "materiales-"));
 const C7 = "7° básico A", C8 = "8° básico A", LEN = "Lenguaje y Comunicación", MAT = "Matemática", DIR = "direccion@colegio-ejemplo.test";
 const uno = (sql, ...a) => sq.prepare(sql).get(...a);
 
 // ---------- Un colegio inventado ----------
 const adm = await entrar(DIR, "Direccion.2026");
-await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: "#2d6a4f", logo: "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64"),
+await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: COLOR, logo: "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64"),
   cursos: ["5° básico A", "6° básico A", C7, C8, "1° medio A", "2° medio A"].map((nombre) => ({ nombre, asignaturas: [] })) } });
 await api("/colegio/estudiantes/importar", { sesion: adm, guardar: true, filas: NOMBRES.slice(0, 16).map((n, i) => { const [a1, a2] = APELLIDOS[i % 10].split(" "); return { rut: rutDe(25000000 + i), nombre: `${a1} ${a2}, ${n}`, curso: i < 10 ? C7 : C8 }; }) });
 await api("/colegio/profesores/importar", { sesion: adm, guardar: true, profesores: [
@@ -38,8 +38,7 @@ const errores = [], celular = { viewport: { width: 390, height: 844 }, isMobile:
 async function pagina(nombre, opciones = {}) {
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, serviceWorkers: "block", locale: "es-CL", timezoneId: "America/Santiago", permissions: ["clipboard-read", "clipboard-write", "notifications"], ...opciones });
   await ctx.route((u) => u.origin !== origen, (r) => (/youtube/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: "text/html", body: "<title>Video de prueba</title>" }) : r.abort()));
-  // El navegador de las pruebas trae los avisos bloqueados: en las capturas, que se vea lo mismo que en un celular recién estrenado
-  await ctx.addInitScript(() => { if (window.Notification) Object.defineProperty(Notification, "permission", { get: () => "default" }); });
+  await recienEstrenado(ctx);
   const p = await ctx.newPage(); p.setDefaultTimeout(8000);
   p.on("pageerror", (e) => errores.push(`${nombre}: ${e.message}`));
   p.on("console", (m) => { if (m.type() === "error" && !/net::|fonts\.g|status of (4|5)\d\d/.test(m.text())) errores.push(`${nombre}: ${m.text()}`); });
@@ -64,7 +63,7 @@ async function app(e, rol, opciones = celular) {
 async function foto(p, n, completa = true) {
   const v = p.viewportSize();
   if (completa) { await p.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); }); await p.setViewportSize({ width: v.width, height: Math.max(v.height, Math.min(2600, await p.evaluate(() => document.documentElement.scrollHeight))) }); await p.waitForTimeout(150); }
-  await p.screenshot({ path: CAPTURAS + n + ".png" });
+  await legible.mirar(p, n); await p.screenshot({ path: CAPTURAS + n + ".png" });
   if (completa) await p.setViewportSize(v);
 }
 const texto = (p, s = "body") => p.textContent(s);
@@ -255,5 +254,6 @@ prueba("…y la intranet sigue igual", (await api("/curso/materiales", { sesion:
 
 await navegador.close(); await cerrar();
 fs.rmSync(TEMPORAL, { recursive: true, force: true });
+legible.probar(prueba);
 prueba("sin errores de JavaScript en las páginas", errores.length === 0, errores.slice(0, 6));
 resumen();

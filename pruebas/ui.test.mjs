@@ -4,14 +4,14 @@ import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
 import { api, entrar, env, w, estado, rutDe, NOMBRES, APELLIDOS, prueba, resumen, ORIGEN } from "./arnes.mjs";
+import { COLOR, ESCRITO, CARPETA as CAPTURAS, revisor, recienEstrenado } from "./legible.mjs";
 
-const CAPTURAS = new URL("../capturas/", import.meta.url).pathname;
-fs.mkdirSync(CAPTURAS, { recursive: true });
+const legible = revisor();
 
 // ---------- Un colegio inventado ----------
 const adm = await entrar("direccion@colegio-ejemplo.test", "Direccion.2026");
 const logo = "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64");
-await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: "#2d6a4f", logo,
+await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: COLOR, logo,
   cursos: [{ nombre: "7° básico A", asignaturas: ["Lenguaje y Comunicación", "Matemática", "Historia", "Ciencias Naturales", "Inglés", "Educación Física"] }, { nombre: "8° básico A", asignaturas: [] }, { nombre: "1° medio A", asignaturas: [] }],
   encargado: "Inspectoría General", avisar: ["inspectoria@colegio-ejemplo.test"] } });
 const filas = [];
@@ -34,6 +34,7 @@ const navegador = await chromium.launch();
 const errores = [];
 async function contexto(opciones = {}) {
   const ctx = await navegador.newContext({ serviceWorkers: "block", locale: "es-CL", timezoneId: "America/Santiago", ...opciones });
+  await recienEstrenado(ctx);
   await ctx.route("**/*", async (ruta) => {
     const req = ruta.request(), u = req.url();
     if (!u.startsWith(ORIGEN)) return ruta.abort();
@@ -48,7 +49,7 @@ const vigilar = (pagina, nombre) => {
   pagina.on("pageerror", (e) => errores.push(`${nombre}: ${e.message}`));
   pagina.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED|net::|fonts\.g/.test(m.text())) errores.push(`${nombre}: ${m.text()}`); });
 };
-const foto = (p, n) => p.screenshot({ path: CAPTURAS + n + ".png", fullPage: false });
+const foto = async (p, n) => { await legible.mirar(p, n); await p.screenshot({ path: CAPTURAS + n + ".png", fullPage: false }); };
 
 console.log("Profesora: primera vez desde la invitación");
 let ctx = await contexto({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
@@ -58,7 +59,7 @@ await p.waitForSelector("#inCorreo");
 prueba("el enlace de la invitación deja el correo escrito", (await p.inputValue("#inCorreo")) === "jefa7@colegio-ejemplo.test");
 prueba("la intranet muestra el nombre del colegio", (await p.textContent("body")).includes("Colegio Ejemplo"));
 const primario = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primario").trim());
-prueba("usa el color del colegio", primario.toLowerCase() === "#2d6a4f", primario);
+prueba("usa el color del colegio", primario.toLowerCase() === COLOR, primario);
 await foto(p, "01-entrar");
 await p.click("[data-a=primera]");
 await p.waitForSelector("#inCod");
@@ -153,6 +154,8 @@ await p.waitForSelector("#adEstArchivo", { state: "attached" });
 await p.setInputFiles("#adEstArchivo", new URL("./estudiantes-ejemplo.csv", import.meta.url).pathname);
 await p.waitForSelector("[data-a=est-guardar]", { timeout: 8000 }).catch(() => null);
 await foto(p, "17-admin-importar-estudiantes");
+const revision = await p.innerText("#admin");
+prueba("la revisión de la lista dice cuántos están bien y qué fila no", /4 estudiantes listos/.test(revision) && /1 fila tiene problemas y no se carga:\s*Fila 6: RUT no válido \(11\.111\.111-2\)/.test(revision), revision.slice(0, 900));
 const vista = await p.textContent("#admin");
 prueba("CSV con apellidos y nombres separados: 4 bien y 1 RUT malo", /\b4\b/.test(vista) && /RUT/.test(vista), vista.slice(0, 400));
 await p.click("[data-a=est-guardar]");
@@ -263,6 +266,7 @@ await p.waitForSelector("#apTabs:not([hidden])", { timeout: 8000 }).catch(() => 
 await p.waitForTimeout(500);
 await foto(p, "41-app-inicio");
 let tf = await p.textContent("body");
+prueba("en un celular nuevo ofrece activar los avisos", tf.includes("Activa los avisos en este celular"), tf.slice(0, 300));
 const pila = (fam.corto || fam.nombre).split(" ")[0];
 prueba("el apoderado entra con el RUT y el código (aunque lo escriba en minúsculas y sin guion)", tf.includes(pila) && !tf.includes("Código de acceso"), tf.slice(0, 300));
 await p.goto(ORIGEN + "/app/#notas"); await p.waitForTimeout(700);
@@ -329,7 +333,7 @@ await p.click("#inMenu a[href='#v=pruebas']");
 await p.waitForSelector("#inCy iframe");
 const src = await p.getAttribute("#inCy iframe", "src");
 const u = new URL(src);
-prueba("abre corrigeya.cl/app/ en modo nativo: origen, perfil, color del colegio, letra e inicio", u.origin === "https://corrigeya.cl" && u.pathname === "/app/" && u.searchParams.get("intranet") === ORIGEN && /^[0-9a-f]{32}$/.test(u.searchParams.get("perfil") || "") && u.searchParams.get("nativa") === "1" && u.searchParams.get("color") === "#2d6a4f" && u.searchParams.get("letra") === "0" && /^#[0-9a-f]{6}$/.test(u.searchParams.get("gf")) && u.hash === "#inicio", src);
+prueba("abre corrigeya.cl/app/ en modo nativo: origen, perfil, color del colegio, letra e inicio", u.origin === "https://corrigeya.cl" && u.pathname === "/app/" && u.searchParams.get("intranet") === ORIGEN && /^[0-9a-f]{32}$/.test(u.searchParams.get("perfil") || "") && u.searchParams.get("nativa") === "1" && u.searchParams.get("color") === ESCRITO && u.searchParams.get("letra") === "0" && /^#[0-9a-f]{6}$/.test(u.searchParams.get("gf")) && u.hash === "#inicio", src);
 prueba("el recuadro puede usar la cámara y compartir (Guardar en Google Drive), nada más", (await p.getAttribute("#inCy iframe", "allow")) === "camera; fullscreen; clipboard-write; web-share" && (await p.getAttribute("#inCy iframe", "referrerpolicy")) === "no-referrer");
 const marco = () => p.frames().find((f) => f.url().startsWith("https://corrigeya.cl/"));
 await p.waitForFunction(() => /Tu curso está en Pruebas/.test((document.getElementById("inCyEstado") || {}).textContent || ""), null, { timeout: 8000 }).catch(() => null);
@@ -411,5 +415,6 @@ const cel6 = await p.evaluate(() => { const r = document.getElementById("inCy").
 prueba("en el celular llenan la pantalla bajo la barra, de borde a borde", Math.abs(cel6.top - cel6.barra) <= 2 && Math.abs(cel6.bottom - 844) <= 1 && cel6.ancho >= 389, cel6);
 await ctx.close();
 await navegador.close();
+legible.probar(prueba);
 prueba("sin errores de JavaScript en la página", errores.length === 0, errores.slice(0, 6));
 resumen();
