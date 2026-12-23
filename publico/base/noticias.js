@@ -272,13 +272,13 @@
 
     felicita: { nombre: "Felicitación", para: "Reconocer a una persona", campos: ["etiqueta", "nombre", "titulo", "curso", "foto"], pide: ["nombre", "titulo"], fotos: 1,
       dibuja(p) {
-        const { x, W, H, u, z, k, d, ap } = p, R = ap ? H * .36 : Math.min(W * .27, z.h * .2), cx = ap ? W * .75 : W / 2, cy = ap ? H * .5 : z.y + 104 * u + R * 1.16, disco = (r) => { x.beginPath(); x.arc(cx, cy, r, 0, 7); }; caja(x, 0, 0, W, H, k.cl);
+        const { x, W, H, u, z, k, d, ap } = p, R = ap ? H * .36 : Math.min(W * .27, z.h * .186), cx = ap ? W * .75 : W / 2, cy = ap ? H * .5 : z.y + 104 * u + R * 1.16, disco = (r) => { x.beginPath(); x.arc(cx, cy, r, 0, 7); }; caja(x, 0, 0, W, H, k.cl);
         [3.4, 2.62, 1.92, 1.36].forEach((s, i) => { x.fillStyle = mezcla(k.c, BLANCO, [.86, .78, .66, .48][i]); disco(R * s); x.fill(); });
         x.save(); disco(R); x.clip(); cubre(x, d.foto, cx - R, cy - R, R * 2, R * 2, { fx: d.fx, fy: d.enc ? d.fy : .2, z: d.enc ? 1 : 1.32 }); x.restore(); x.lineWidth = 14 * u; x.strokeStyle = BLANCO; disco(R); x.stroke();
         const al = ap ? "left" : "center", X = ap ? z.x : W / 2, w = ap ? W * .75 - R * 1.36 - z.x - 40 * u : z.w, pie = z.y + z.h, y0 = ap ? z.y + 20 * u : cy + R * 1.36 + 56 * u; let y = y0;
         if (ap) { linea(x, d.etiqueta, X, y0, 38 * u, 700, k.tx, { w }); y += 60 * u; } else { linea(x, d.etiqueta, X, z.y + 20 * u, 52 * u, 700, k.tx, { alin: al, w }); caja(x, 0, y0 - 56 * u, W, H, BLANCO); }
-        // Si el motivo es largo, el nombre le deja lugar: así no se corta
-        tipo(x, 34 * u, 500, { esp: -.008 }); const lm = partir(x, d.titulo, w * .86).length, hn = ap ? 230 * u : Math.max(60 * u, Math.min((pie - y0) * .4, pie - y0 - (243 + 42 * lm) * u));
+        // El nombre deja lugar para que el motivo se lea bien: dos líneas en letra cómoda, o más chica si es largo (así no se corta)
+        const lm = (px) => { tipo(x, px * u, 500, { esp: -.008 }); return partir(x, d.titulo, w * .86).length; }, dm = lm(41) < 3 ? 50 * lm(41) : 42 * lm(34), hn = ap ? 230 * u : Math.max(60 * u, Math.min((pie - y0) * .4, pie - y0 - (243 + dm) * u));
         const nm = caber(x, d.nombre, w, hn, { max: 210 * u, min: 50 * u, peso: 800, an: "extra-condensed", il: .94, esp: -.008, ln: 2, centro: al === "center" }); y = pinta(x, nm, X, y, TINTA, al) + Math.max(52 * u, nm.cola + 34 * u);
         y = pinta(x, caber(x, d.titulo, w * (ap ? 1 : .86), pie - y - 190 * u, { max: 46 * u, min: 26 * u, peso: 500, il: 1.22, esp: -.008 }), X, y, TINTA, al) + 58 * u; linea(x, d.curso, X, y, 38 * u, 700, k.tx, { alin: al, w });
         firma(p, X, pie - 58 * u, 58 * u, GRIS, { alin: al, w });
