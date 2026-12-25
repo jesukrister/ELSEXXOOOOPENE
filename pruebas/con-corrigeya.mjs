@@ -88,7 +88,7 @@ async function abrirPruebas(p, vista = "pruebas") {
   await p.waitForSelector("#inCy iframe");
   for (let i = 0; i < 100 && !(marco(p)); i++) await p.waitForTimeout(100);
   const f = marco(p);
-  await f.waitForFunction(() => window.LectorPro && window.LectorPro.book, null, { timeout: 15000 });
+  await f.waitForFunction(() => window.LectorPro && window.LectorPro.book && document.documentElement.dataset.intranet === "1", null, { timeout: 15000 });
   return f;
 }
 const esperarCursos = (f, n) => f.waitForFunction((k) => window.LectorPro.book.courses.filter((c) => c.intranet).length >= k, n, { timeout: 10000 }).catch(() => null);
@@ -109,7 +109,7 @@ await p.click("#inMenu a[href='#v=pruebas']");
 await p.waitForSelector("#inCy iframe");
 for (let i = 0; i < 100 && !marco(p); i++) await p.waitForTimeout(100);
 let f = marco(p);
-await f.waitForFunction(() => window.LectorPro && window.LectorPro.book, null, { timeout: 15000 });
+await f.waitForFunction(() => window.LectorPro && window.LectorPro.book && document.documentElement.dataset.intranet === "1", null, { timeout: 15000 });
 const u = new URL(f.url());
 const perfilMate = u.searchParams.get("perfil");
 prueba("se abre en modo nativo, con el color del colegio y la letra de la intranet", u.searchParams.get("nativa") === "1" && u.searchParams.get("color") === "#2d6a4f" && u.searchParams.get("letra") === "0" && u.hash === "#inicio", u.search + u.hash);
