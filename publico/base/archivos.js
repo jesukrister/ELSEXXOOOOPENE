@@ -5,6 +5,7 @@
    Lo usan la intranet (notas) y la administración (listas y reglamento). */
 (function () {
   "use strict";
+  const LECTOR = typeof document === "undefined" ? "" : new URL("xlsx/lector.js", document.currentScript.src).href;
   const limpio = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
 
   function texto(b) {
@@ -63,7 +64,7 @@
   }
 
   /* Un archivo (ArrayBuffer) → { filas: [[celda, …], …] } si es texto, o { libro, tipo } si lo tiene que leer base/xlsx
-     (XLSX.read(libro, { type: tipo })). Las filas vacías se dejan, para poder decir «fila 12» igual que en Excel. */
+     (hojas, aquí abajo). Las filas vacías se dejan, para poder decir «fila 12» igual que en Excel. */
   function leer(buf) {
     const b = new Uint8Array(buf);
     if ((b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf)) return { libro: b, tipo: "array" };
@@ -73,6 +74,26 @@
     const dice = /^\s*"?sep=(.)"?[ \t]*\r?\n/i.exec(t); // «sep=;»: la primera línea que ponen algunas plataformas para Excel
     if (dice) t = t.slice(dice[0].length);
     return { filas: separar(t, dice ? dice[1] : separador(t)) };
+  }
+
+  /* Las hojas de un Excel, de lo que da `leer`: [{ hoja, desde, filas }]. `desde`: en qué fila de Excel parte. Con `crudo`, los números
+     llegan como números y sin las filas vacías. Se abre en un proceso aparte (base/xlsx/lector.js) y con tiempo límite: un archivo dañado,
+     o hecho para dañar, no toca la página ni la deja pegada. */
+  const ERRORES = { clave: "Ese Excel tiene contraseña. Quítasela (o guarda una copia sin contraseña) y elígelo de nuevo.", grande: "Ese Excel es demasiado grande. Deja solo la lista en un libro nuevo y elígelo de nuevo.",
+    malo: "No pude leer ese Excel. Prueba guardándolo de nuevo desde Excel como «Libro de Excel (.xlsx)».", red: "No pude abrir el lector de Excel. Revisa tu conexión e inténtalo de nuevo." };
+  function hojas({ libro, tipo }, crudo) {
+    return new Promise((ok, fail) => {
+      if (libro.length > 60e6) { fail(new Error(ERRORES.grande)); return; }
+      const w = new Worker(LECTOR), fin = (r) => { clearTimeout(tope); w.terminate(); if (r.hojas) ok(r.hojas); else fail(new Error(ERRORES[r.error])); };
+      // Primero se descarga el lector (con mala conexión puede tardar); el tiempo para leer el archivo corre desde que está listo
+      let tope = setTimeout(() => fin({ error: "red" }), 60000);
+      w.onmessage = ({ data }) => {
+        if (!data.listo) { fin(data); return; }
+        clearTimeout(tope); tope = setTimeout(() => fin({ error: "malo" }), 20000);
+        w.postMessage({ libro, tipo, crudo: !!crudo });
+      };
+      w.onerror = (e) => { e.preventDefault(); fin({ error: "red" }); };
+    });
   }
 
   /* Las columnas que van bajo un mismo título: «Nombre del estudiante» puede ser una celda combinada sobre los apellidos y los nombres.
@@ -214,5 +235,5 @@
     return mejor && !empate && punt >= Math.min(2, p.length) ? mejor : null;
   }
 
-  window.ARCHIVOS = { leer, separar, columnasDe, notasDe, esResumen, emparejar, parecido, plano };
+  window.ARCHIVOS = { leer, hojas, separar, columnasDe, notasDe, esResumen, emparejar, parecido, plano };
 })();

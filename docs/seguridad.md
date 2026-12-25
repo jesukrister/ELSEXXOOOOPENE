@@ -18,6 +18,7 @@
 | Un profesor mira cursos que no son suyos | El servidor revisa el permiso en cada pedido, no solo en la pantalla. Las entrevistas las ven solo quien las escribió y la jefatura confirmada por la administración. |
 | Una familia mira datos de otra | El código de cada estudiante abre solo sus datos. El RUT solo no sirve, y la app nunca dice si un RUT es de un estudiante del colegio. |
 | Alguien esconde código en un texto, una foto o un archivo | Todo texto se muestra como texto. Los archivos se revisan por dentro y se entregan aislados. Además, el navegador tiene orden de no correr nada de afuera ni mandar datos a otros sitios. |
+| Llega un Excel hecho para dañar | Se abre en un proceso aparte, que no ve la página, ni la sesión, ni la red, y que se corta si se demora. De ahí solo salen textos y números. |
 | Se filtra una copia de la base de datos | Las contraseñas no se guardan, solo una huella que no se puede revertir. Los códigos de las familias están cifrados. La llave vive fuera de la base: con la copia no se puede entrar. |
 | Se borra o se cambia algo por error | Se guarda una copia antes de cada cambio y otra completa cada noche. Todo cambio de la administración queda con nombre y hora. |
 
@@ -41,4 +42,5 @@
 
 - **Un equipo con virus o un correo robado.** Quien controla el computador de una persona ve lo mismo que ella.
 - **Lo que se copia afuera.** Una planilla descargada o una foto de la pantalla ya no están bajo el control de la intranet.
+- **Las bibliotecas de otros.** Hay una sola: la que abre los Excel (SheetJS 0.18.5, igual byte a byte a la oficial). Tiene dos fallas publicadas ([una](https://github.com/advisories/GHSA-4r6h-8v6p-xvw6) y [otra](https://github.com/advisories/GHSA-5pgg-2g8v-p4x9)); por eso corre aislada, y los ataques simulados las prueban en cada versión.
 - **Una auditoría externa.** Los ataques simulados los hace quien desarrolla el sistema. Si el colegio lo exige, se puede contratar una revisión independiente.

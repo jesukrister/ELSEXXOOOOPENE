@@ -2,6 +2,7 @@
 // 1) Código malicioso en los textos: todo lo que llega del servidor viene con una trampa pegada en cada palabra (nombres, cursos,
 //    notas, noticias, avisos, enlaces…), y un robot toca todos los botones de la intranet, la administración y la app. Si alguna
 //    pantalla no protegiera un texto, la trampa se convertiría en parte de la página. Lo que se agregue después queda probado solo.
+//    Cada vez toca en otro orden; si algo falla, SEMILLA=<el número que muestra> repite el mismo recorrido.
 // 2) Los candados: el código en un equipo nuevo, el computador compartido, el cierre a los 30 minutos sin uso, la contraseña que
 //    pide la administración una vez al día.                                                   node pruebas/ui-seguridad.test.mjs
 import { createRequire } from "node:module";
@@ -33,7 +34,8 @@ await mandar("aviso", "/direccion/aviso", { sesion: adm, aviso: { titulo: "Reuni
 await mandar("material", "/curso/materiales/guardar", { sesion: jefa, titulo: "Video de fracciones", tipo: "video", asignatura: MAT, cursos: [C7], descripcion: "Míralo antes de la prueba", enlace: "https://www.youtube.com/watch?v=abcdefghijk" });
 const noti = await mandar("noticia", "/curso/noticias/guardar", { sesion: adm, diseno: "titular", datos: { etiqueta: "Talleres de invierno", titulo: "Parte el taller de ajedrez", bajada: "Los lunes en la biblioteca" }, texto: "Se inscriben en la oficina", cursos: [], personas: {}, fotos: [] });
 if (noti.id) { const { t } = await mandar("enviar noticia", "/curso/noticias/enviar", { sesion: adm, id: noti.id, t: noti.t }); await mandar("publicar noticia", "/curso/noticias/publicar", { sesion: adm, id: noti.id, t, app: true, web: true }); }
-const fam = (await mandar("códigos", "/colegio/app/codigos", { sesion: adm, curso: C7 })).estudiantes[0], familia = await mandar("familia", "/familia/entrar", { rut: fam.rut, codigo: fam.apo.codigo });
+const entraFamilia = async () => { const f = (await mandar("códigos", "/colegio/app/codigos", { sesion: adm, curso: C7 })).estudiantes[0]; return mandar("familia", "/familia/entrar", { rut: f.rut, codigo: f.apo.codigo }); };
+await entraFamilia();
 prueba("el colegio de prueba quedó con algo en cada parte", !hecho.length, hecho);
 
 // ---------- La trampa ----------
@@ -47,6 +49,8 @@ const limpiar = (t) => t.replaceAll(JSON.stringify(MALO).slice(1, -1), "").repla
 
 const navegador = await chromium.launch(), afuera = [];
 let pendientes = 0;
+const SEMILLA = Number(process.env.SEMILLA) || 1 + Math.floor(Math.random() * 1e6);
+let paso = SEMILLA; const azar = () => (paso = (paso * 48271) % 2147483647) / 2147483647;
 async function abrir({ veneno = false, guardado = {}, ...o } = {}) {
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block", locale: "es-CL", timezoneId: "America/Santiago", ...o });
   await recienEstrenado(ctx);
@@ -81,23 +85,23 @@ async function recorrer(nombre, p, direcciones, pasos) {
     await p.goto(ORIGEN + d.replaceAll("MALO", encodeURIComponent(MALO)).replaceAll("CURSO", encodeURIComponent(trampa(C7)))); await quieto(p); await revisar(d);
     if (/MALO/.test(d)) continue;
     for (let i = 0; i < pasos; i++) {
-      const toco = await p.evaluate((malo) => {
+      const toco = await p.evaluate(([malo, suerte]) => {
         const v = (window.__tocados = window.__tocados || JSON.parse(sessionStorage.getItem("tocados") || "{}")), visible = (e) => e.getClientRects().length && !e.disabled && !e.closest("[hidden]");
         for (const c of document.querySelectorAll('input[type="text"], input[type="search"], input:not([type]), textarea')) if (visible(c) && !c.value && !c.readOnly) { c.value = "Texto" + malo; c.dispatchEvent(new Event("input", { bubbles: true })); }
         const firma = (e) => [e.tagName, e.dataset.a || e.id || e.getAttribute("href") || "", e.dataset.v || "", (e.textContent || "").replace(/'"><\/textarea>.*?<\/b>/g, "").trim().slice(0, 14)].join("|");
         const l = [...document.querySelectorAll('button, [data-a], a[href^="#"], summary, select')].filter((e) => visible(e) && !/salir|cerrar-ses|sacar|borrar|quitar|eliminar|descargar|imprimir|otra-cuenta|cambiar-cuenta/i.test(e.dataset.a || e.id || "") && !/cerrar sesi/i.test(e.textContent || ""));
         if (!l.length) return "";
-        const e = l.map((x) => [v[firma(x)] || 0, Math.random(), x]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2], f = firma(e);
+        const e = l.map((x, k) => [v[firma(x)] || 0, ((k + 1) * suerte * 7919) % 1, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2], f = firma(e);
         v[f] = (v[f] || 0) + 1; try { sessionStorage.setItem("tocados", JSON.stringify(v)); } catch (x) { /* nada */ }
         if (e.tagName === "SELECT") { e.selectedIndex = (e.selectedIndex + 1) % Math.max(1, e.options.length); e.dispatchEvent(new Event("change", { bubbles: true })); } else e.click();
         return f;
-      }, MALO).catch(() => "?");
+      }, [MALO, azar()]).catch(() => "?");
       if (!toco) break;
       textos.add(toco); await quieto(p); await revisar(d + " · " + toco);
     }
   }
   if (process.env.VER) console.log([...textos].join("  "));
-  prueba(`${nombre}: ${textos.size} botones distintos y ninguna trampa se activa`, !malos.size && textos.size > 8 && conTrampa > 5, { malos: [...malos].slice(0, 4), botones: textos.size, conTrampa });
+  prueba(`${nombre}: ${textos.size} botones distintos y ninguna trampa se activa`, !malos.size && textos.size > 8 && conTrampa > 5, { semilla: SEMILLA, malos: [...malos].slice(0, 4), botones: textos.size, conTrampa });
 }
 
 console.log("Código malicioso en todos los textos");
@@ -106,10 +110,14 @@ const visitas = [
     "/intranet/#v=MALO&k=MALO&e=MALO", "/intranet/#c=MALO&p=MALO"], 24],
   ["la intranet de la dirección", { guardado: { "idoc-intranet": adm } }, ["/intranet/", "/intranet/#c=CURSO&p=notas", "/intranet/#v=noticias", "/intranet/#v=materiales", "/intranet/#v=alertas"], 24],
   ["la administración", { guardado: { "idoc-intranet": adm } }, ["/admin/", "/admin/#colegio", "/admin/#cursos", "/admin/#estudiantes", "/admin/#profesores", "/admin/#app", "/admin/#materiales", "/admin/#noticias", "/admin/#reglamento", "/admin/#registro", "/admin/#respaldo", "/admin/#MALO"], 14],
-  ["la app de las familias", { guardado: { "idoc-app-estudiantes": JSON.stringify([{ sesion: familia.sesion, id: familia.id, nombre: familia.nombre, curso: familia.curso }]), "idoc-app-modo": "familia" }, viewport: { width: 390, height: 844 } }, ["/app/", "/app/#MALO"], 40],
+  ["la app de las familias", async () => { const f = await entraFamilia(); return { guardado: { "idoc-app-estudiantes": JSON.stringify([{ sesion: f.sesion, id: f.id, nombre: f.nombre, curso: f.curso }]), "idoc-app-modo": "familia" }, viewport: { width: 390, height: 844 } }; }, ["/app/", "/app/#MALO"], 40],
   ["la app del equipo del colegio", { guardado: { "idoc-app-equipo": adm, "idoc-app-modo": "equipo" }, viewport: { width: 390, height: 844 } }, ["/app/"], 40],
 ];
-for (const [nombre, o, direcciones, pasos] of visitas) { const { ctx, p } = await abrir({ veneno: true, ...o }); await recorrer(nombre, p, direcciones, pasos); await ctx.close(); }
+for (const [nombre, o, direcciones, pasos] of visitas) {
+  // El robot toca de todo en la administración (apaga partes, cambia el código de una familia): cada visita parte con el colegio como estaba
+  await mandar("colegio", "/colegio/guardar", { sesion: adm, colegio: COLEGIO });
+  const { ctx, p } = await abrir({ veneno: true, ...(typeof o === "function" ? await o() : o) }); await recorrer(nombre, p, direcciones, pasos); await ctx.close();
+}
 
 let { ctx, p } = await abrir({ veneno: true });
 const enlaces = []; for (const d of ["/", "/?MALO", "/#MALO", "/intranet/", "/intranet/#primeravez=MALO", "/intranet/?panel=MALO", "/intranet/?MALO=MALO", "/admin/?MALO", "/app/?MALO", "/app/#MALO", "/noticias/MALO", "/noticias/?MALO", "/MALO", "/archivo/MALO"]) { await p.goto(ORIGEN + d.replaceAll("MALO", encodeURIComponent(MALO))); await quieto(p); await p.waitForTimeout(60); const x = await cayo(p); if (x) enlaces.push(`${d}: ${x}`); }

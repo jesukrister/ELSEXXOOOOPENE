@@ -113,6 +113,34 @@ prueba("quien se llama Rut o Ruth no es el título de una columna: se carga, o s
 t = await carga("est", archivo("roto.xlsx", Buffer.from("PK\u0003\u0004 esto no es un excel")));
 prueba("un Excel dañado se explica en palabras", /No pude leer ese Excel/.test(t), t);
 
+// Un Excel bueno al que le cambian algo por dentro, como haría quien quiere romper la página (llega por correo, o de otro computador)
+const trampa = (nombre, cambia, filas = [["RUT", "Nombre", "Curso"], [rutDe(26000081), "Paz Rojas, Inés", C2]]) => {
+  const c = X.CFB.read(fs.readFileSync(libro("base.xlsx", [["Hoja1", filas]])).toString("base64"), { type: "base64" }), partes = {}, z = X.CFB.utils.cfb_new();
+  c.FullPaths.forEach((r, i) => { if (!r.endsWith("/")) partes[r.replace(/^[^/]*\//, "")] = Buffer.from(c.FileIndex[i].content).toString("utf8"); });
+  cambia(partes); for (const [n, v] of Object.entries(partes)) X.CFB.utils.cfb_add(z, "/" + n, [...Buffer.from(v)]);
+  return archivo(nombre, Buffer.from(X.CFB.write(z, { fileType: "zip", type: "base64", compression: true }), "base64"));
+};
+const HOJA = "xl/worksheets/sheet1.xml", RELS = "http://schemas.openxmlformats.org/", cambiar = (de, a) => (p) => { const v = p[HOJA].replace(de, a); if (v === p[HOJA]) throw new Error("la trampa no calza"); p[HOJA] = v; };
+const TRAMPAS = [
+  ["que quiere cambiar los objetos de la página (CVE-2023-30533)", (p) => {
+    p["[Content_Types].xml"] = p["[Content_Types].xml"].replace("</Types>", '<Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/></Types>');
+    p["xl/worksheets/_rels/sheet1.xml.rels"] = `<?xml version="1.0"?><Relationships xmlns="${RELS}package/2006/relationships"><Relationship Id="rId1" Type="${RELS}officeDocument/2006/relationships/comments" Target="../comments1.xml"/></Relationships>`;
+    p["xl/comments1.xml"] = `<?xml version="1.0"?><comments xmlns="${RELS}spreadsheetml/2006/main"><authors><author>x</author></authors><commentList><comment ref="__proto__" authorId="0"><text><r><t>PISADO</t></r></text></comment></commentList></comments>`; }],
+  ["que dice tener un millón de filas", cambiar(/<dimension ref="[^"]*"\/>/, '<dimension ref="A1:XFD1048576"/>')],
+  ["con una celda en el último rincón", cambiar("</sheetData>", '<row r="1048576"><c r="XFD1048576" t="str"><v>x</v></c></row></sheetData>')],
+  ["con etiquetas sin cerrar", cambiar("</worksheet>", "<a" + " b".repeat(60000) + "</worksheet>")],
+];
+for (const [que, cambia] of TRAMPAS) {
+  const t0 = Date.now(); t = await carga("est", trampa("trampa.xlsx", cambia)); const ms = Date.now() - t0;
+  prueba(`un Excel ${que}: se lee la lista, y a la página no le pasa nada`, /1 estudiante listo en 1 curso: 1° básico B/.test(t) && ms < 5000 && (await dir.evaluate(() => { const o = {}; for (const k in o) return false; return o.c === undefined; })), `${ms} ms ${t.slice(0, 200)}`);
+}
+// Pocos KB que dicen inflarse a 1 GB: ni se abre
+const bomba = fs.readFileSync(trampa("bomba.xlsx", () => {})); for (let i = 0; i < bomba.length - 46; i++) if (bomba.readUInt32LE(i) === 0x02014b50) { bomba.writeUInt32LE(1e9, i + 24); break; }
+t = await carga("est", archivo("bomba.xlsx", bomba)); prueba("un Excel de pocos KB que se infla a 1 GB no se abre, y lo dice", /demasiado grande/.test(t), t.slice(0, 200));
+await dir.evaluate(() => { window.lector = new Worker("/base/xlsx/lector.js"); }); await dir.waitForFunction(() => window.lector); while (!dir.workers().length) await dir.waitForTimeout(20);
+prueba("el proceso que abre los Excel no puede conectarse a nada", (await dir.workers()[0].evaluate(() => fetch("/config").then(() => "se conectó", () => "no puede"))) === "no puede");
+await dir.evaluate(() => window.lector.terminate());
+
 // Lo que la página manda a revisar, con listas al azar armadas de muchas maneras: nadie se pierde ni cambia de curso
 const CURSOS = ["Pre-kínder A", "Kínder A", "Kínder B", C1, C2, "5° básico A", C7, "7° básico B", "1° medio A", "2° medio B"], malas = []; let manda = null;
 await dir.route("**/colegio/datos", async (r) => { const x = await r.fetch(), j = await x.json(); j.cursos = CURSOS.map((curso) => ({ ...j.cursos[0], curso })); await r.fulfill({ response: x, json: j }); });

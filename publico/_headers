@@ -14,3 +14,6 @@
 
 /app/sw.js
   Cache-Control: no-cache
+
+/base/xlsx/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'

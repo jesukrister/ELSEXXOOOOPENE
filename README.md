@@ -85,8 +85,8 @@ Al terminar, el resumen del trabajo muestra las direcciones de la intranet, la a
 Desde tu computador:
 
 ```
-node scripts/nuevo-colegio.mjs --nombre "Colegio Los Andes" --admin direccion@colegiolosandes.cl
-node scripts/nuevo-colegio.mjs --nombre "Colegio Los Andes" --admin direccion@colegiolosandes.cl --app no --color "#2d6a4f"
+node scripts/nuevo-colegio.mjs --nombre "Colegio Los Andes" --admin direccion@colegioejemplo.cl
+node scripts/nuevo-colegio.mjs --nombre "Colegio Los Andes" --admin direccion@colegioejemplo.cl --app no --color "#2d6a4f"
 ```
 
 El script hace esto:
@@ -100,7 +100,7 @@ Si lo corres en tu computador, sube esa ficha a GitHub para que el colegio recib
 
 - **Dirección:**
   - Sin dominio, queda en `https://intranet-colegio-los-andes.<tu-cuenta>.workers.dev/intranet/`.
-  - Con `--dominio intranet.colegiolosandes.cl`, queda en ese dominio. El dominio tiene que estar en tu cuenta de Cloudflare.
+  - Con `--dominio intranet.colegioejemplo.cl`, queda en ese dominio. El dominio tiene que estar en tu cuenta de Cloudflare.
   - Otra opción es comprar un dominio para el producto y darle un subdominio a cada colegio (`losandes.tudominio.cl`).
 - **Después de instalar:** la persona de administración entra a `/intranet/` con «Primera vez u olvidé mi contraseña». Luego abre «Administración del colegio» en el menú y sigue la lista «Para dejar lista la intranet» (ver `docs/guia-para-el-colegio.md`).
 

@@ -17,17 +17,6 @@
 (function () {
   "use strict";
 
-  // El lector de archivos de Excel (.xlsx y .xls antiguos) es el del panel; se descarga solo cuando alguien carga uno
-  const URL_XLSX = new URL("../base/xlsx/xlsx.core.min.js", (document.currentScript && document.currentScript.src) || location.href).href;
-  let xlsxListo = null;
-  const cargarXLSX = () => xlsxListo || (xlsxListo = new Promise((ok, fail) => {
-    if (window.XLSX) return ok(window.XLSX);
-    const sc = document.createElement("script");
-    sc.src = URL_XLSX;
-    sc.onload = () => (window.XLSX ? ok(window.XLSX) : fail(new Error("sin lector")));
-    sc.onerror = () => { xlsxListo = null; fail(new Error("sin lector")); };
-    document.head.append(sc);
-  }));
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const guardar = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
@@ -3260,7 +3249,7 @@
   }
   /* ---------- .xls: descargar la evaluación y cargar notas desde un archivo ----------
      El .xls que se descarga es una tabla HTML (como los que descarga Webclass y la extensión «Notas a Webclass»).
-     Se cargan esos, los Excel de verdad (.xlsx, .xls antiguo, .ods, con el lector del panel) y los .csv. */
+     Se cargan esos, los Excel de verdad (.xlsx, .xls antiguo, .ods) y los .csv (base/archivos.js). */
   function descargarXls() {
     const x = st.ev, dos = conDos(x);
     const enc = dos ? ["N°", "Estudiante", "Proceso", "Producto", "Nota"] : ["N°", "Estudiante", "Nota"];
@@ -3322,13 +3311,13 @@
   // El Excel de «Descargar todas las notas» (extensión «Notas a Webclass»): una hoja «Resumen» (Curso, Asignatura,
   // Semestre… Hoja) y una hoja por curso, asignatura y semestre. Se toma la de este curso: la de la asignatura que se mira
   // (o una de las del profesor) y el semestre que se mira. Sin hoja de este curso, se dice qué cursos trae.
-  function hojaDeTodas(X, wb, ctx) {
-    if (!wb.Sheets.Resumen) return null;
-    const r = X.utils.sheet_to_json(wb.Sheets.Resumen, { header: 1, raw: false, defval: "" });
-    const c = (r[0] || []).map(plano), iH = c.indexOf("hoja");
+  function hojaDeTodas(hojas, ctx) {
+    const resumen = hojas.find((h) => h.hoja === "Resumen");
+    if (!resumen) return null;
+    const r = resumen.filas, c = (r[0] || []).map(plano), iH = c.indexOf("hoja");
     if (c[0] !== "curso" || c[1] !== "asignatura" || c[2] !== "semestre" || iH < 0) return null;
     const filas = r.slice(1).map((f) => ({ curso: String(f[0] || "").trim(), asig: String(f[1] || "").trim(), sem: semestreDeArchivo(String(f[2] || "")), hoja: String(f[iH] || "").trim() }))
-      .filter((f) => f.hoja && wb.Sheets[f.hoja]);
+      .filter((f) => f.hoja && hojas.some((h) => h.hoja === f.hoja));
     const yo = codigoCurso(ctx.curso), cursos = [...new Set(filas.map((f) => codigoCurso(f.curso) || f.curso))];
     const mias = filas.filter((f) => yo && codigoCurso(f.curso) === yo);
     if (!mias.length) return { hoja: "", cursos };
@@ -3339,14 +3328,12 @@
   }
   // Un Excel de verdad (.xlsx, .xls antiguo, .ods), como filas de texto (los números, a una décima). Con una hoja por curso, se toma la que
   // trae a más estudiantes de este; entre varias de este curso, la de la asignatura o el semestre que se mira, y si no, la que tiene más notas
-  function filasDeExcel(X, { libro, tipo }, ctx = {}) {
-    const wb = X.read(libro, { type: tipo });
-    const comoFilas = (hoja) => X.utils.sheet_to_json(wb.Sheets[hoja], { header: 1, raw: true, defval: "", blankrows: false })
-      .map((f) => Array.from(f, (v) => (typeof v === "number" ? String(Math.round(v * 10 + 1e-9) / 10) : typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "")));
-    const todas = hojaDeTodas(X, wb, ctx);
-    if (todas) return { filas: todas.hoja ? comoFilas(todas.hoja) : [], hoja: todas.hoja, todas };
-    const hojas = wb.SheetNames.map((hoja) => {
-      const filas = comoFilas(hoja), N = window.ARCHIVOS.notasDe(filas, leerNota), suyos = window.ARCHIVOS.emparejar(N.datos.map((f) => f[N.colNombre]).filter(Boolean), cur.estudiantes);
+  function filasDeExcel(libro, ctx = {}) {
+    const comoFilas = (h) => h.filas.map((f) => f.map((v) => (typeof v === "number" ? String(Math.round(v * 10 + 1e-9) / 10) : v.replace(/\s+/g, " ").trim())));
+    const todas = hojaDeTodas(libro, ctx);
+    if (todas) return { filas: todas.hoja ? comoFilas(libro.find((h) => h.hoja === todas.hoja)) : [], hoja: todas.hoja, todas };
+    const hojas = libro.map((h) => {
+      const hoja = h.hoja, filas = comoFilas(h), N = window.ARCHIVOS.notasDe(filas, leerNota), suyos = window.ARCHIVOS.emparejar(N.datos.map((f) => f[N.colNombre]).filter(Boolean), cur.estudiantes);
       return { hoja, filas, de: [...suyos.values()].filter(Boolean).length, aqui: (ctx.asig && mismaAsig(ctx.asig, hoja) ? 2 : 0) + (semestreDeArchivo(hoja) === ctx.sem ? 1 : 0),
         n: filas.reduce((s, f) => s + f.filter((v) => typeof leerNota(v) === "number").length, 0) };
     });
@@ -3358,13 +3345,10 @@
     const leido = window.ARCHIVOS.leer(await archivo.arrayBuffer());
     let filas = leido.filas, hoja = "", todas = null;
     if (!filas) {
-      let X;
-      try { X = await cargarXLSX(); } catch (e) { mensaje("No pude abrir el lector de Excel. Revisa tu conexión e inténtalo de nuevo."); return; }
-      const ctx = { curso: cur.curso, sem: st.ev ? st.ev.semestre || semVista() : semVista(), asig: asigPedida || (st.ev ? st.ev.asignatura : st.evFiltro), asignaturas: cur.evs.asignaturas };
-      try { ({ filas, hoja, todas } = filasDeExcel(X, leido, ctx)); } catch (e) {
-        mensaje(/password/i.test(String(e && e.message)) ? "Ese Excel tiene contraseña. Quítasela (o guarda una copia sin contraseña) y cárgalo de nuevo." : "No pude leer ese Excel. Prueba guardándolo de nuevo desde Excel como «Libro de Excel (.xlsx)».");
-        return;
-      }
+      const ev = st.ev, c = cur; let libro;
+      try { libro = await window.ARCHIVOS.hojas(leido, true); } catch (e) { mensaje(e.message); return; }
+      if (st.ev !== ev || cur !== c) { mensaje(`Cambiaste de pantalla mientras se leía «${archivo.name}»: cárgalo de nuevo donde va.`); return; }
+      ({ filas, hoja, todas } = filasDeExcel(libro, { curso: cur.curso, sem: st.ev ? st.ev.semestre || semVista() : semVista(), asig: asigPedida || (st.ev ? st.ev.asignatura : st.evFiltro), asignaturas: cur.evs.asignaturas }));
     }
     if (todas && !todas.hoja) { mensaje(`Ese Excel (el de «Descargar todas las notas») no trae notas de ${cur.curso}${todas.cursos.length ? `: trae ${todas.cursos.join(", ")}` : ""}.`); return; }
     filas = filas.filter((f) => f.some(Boolean));

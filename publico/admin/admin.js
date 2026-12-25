@@ -298,25 +298,11 @@
   }
 
   /* ---------- Excel / CSV ---------- */
-  let xlsxListo = null;
-  const cargarXLSX = () => xlsxListo || (xlsxListo = new Promise((ok, fail) => {
-    if (window.XLSX) return ok(window.XLSX);
-    const sc = document.createElement("script");
-    sc.src = "../base/xlsx/xlsx.core.min.js";
-    sc.onload = () => (window.XLSX ? ok(window.XLSX) : fail(new Error("sin lector")));
-    sc.onerror = () => { xlsxListo = null; fail(new Error("No se pudo cargar el lector de Excel.")); };
-    document.head.append(sc);
-  }));
   // Las hojas de un archivo, con sus filas como texto y en qué fila parten (para decir «fila 12» igual que en Excel). Un .csv es una sola
   async function hojasArchivo(f) {
     const a = window.ARCHIVOS.leer(await f.arrayBuffer());
     if (a.filas) return [{ hoja: "", desde: 1, filas: a.filas }];
-    const X = await cargarXLSX();
-    let wb;
-    try { wb = X.read(a.libro, { type: a.tipo }); }
-    catch (e) { throw new Error(/password/i.test(String(e && e.message)) ? "Ese Excel tiene contraseña. Quítasela (o guarda una copia sin contraseña) y elígelo de nuevo." : "No pude leer ese Excel. Prueba guardándolo de nuevo desde Excel como «Libro de Excel (.xlsx)»."); }
-    return wb.SheetNames.map((hoja) => { const h = wb.Sheets[hoja];
-      return { hoja, desde: h["!ref"] ? X.utils.decode_range(h["!ref"]).s.r + 1 : 1, filas: X.utils.sheet_to_json(h, { header: 1, raw: false, defval: "", blankrows: true }).map((r) => Array.from(r, (v) => String(v == null ? "" : v).trim())) }; });
+    return (await window.ARCHIVOS.hojas(a)).map((h) => ({ ...h, filas: h.filas.map((r) => r.map((v) => String(v).trim())) }));
   }
   /* Las filas con datos de un archivo. De un Excel con varias hojas se lee la primera que trae los títulos (antes puede haber una
      portada) y se dice cuáles quedaron fuera; con `todas`, se leen todas (por ejemplo, una por curso). */
