@@ -42,6 +42,11 @@
 .ad-tabla .ad-falta-g { width: 8.5rem; }
 .ad-tabla .ad-falta-c { width: 5rem; }
 .ad-bajo { color: var(--suave); font-size: .88rem; }
+/* La contraseña que se pide una vez al día */
+.ad-clave { width: min(92vw, 420px); padding: 1.5rem 1.4rem 1.2rem; border: 1px solid var(--linea); border-radius: 16px; background: var(--papel); color: var(--tinta); box-shadow: 0 20px 50px rgba(16, 24, 40, .25); }
+.ad-clave::backdrop { background: rgba(16, 24, 40, .45); }
+.ad-clave .in-form { margin: 0; }
+.ad-clave h2, .ad-clave p { margin: 0; }
 .ad-estado { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 .ad-estado div { min-width: 140px; }
 .ad-estado strong { display: block; font-size: 1.6rem; line-height: 1.1; }

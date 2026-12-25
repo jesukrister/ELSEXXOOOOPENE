@@ -2,6 +2,8 @@
 # Suspendido, nadie entra pero los datos se guardan (y la administración puede descargar el respaldo).
 # Cambia el «estado» de su ficha, publica solo ese colegio y guarda la ficha en el repositorio.
 # Secretos del repositorio: CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID.
+# Seguridad: las acciones van fijas por su número exacto (si alguien cambiara esas versiones, aquí no entra) y las bibliotecas se
+# instalan tal como están anotadas en package-lock.json, sin correr sus programas de instalación.
 name: Suspender o reactivar un colegio
 on:
   workflow_dispatch:
@@ -23,12 +25,13 @@ concurrency:
 jobs:
   cambiar:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Cambiar y publicar
         run: node scripts/suspender.mjs
         env:

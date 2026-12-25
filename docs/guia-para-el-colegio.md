@@ -9,6 +9,8 @@
 3. Te llega un código de 6 números al correo. Escríbelo y crea tu contraseña.
 4. En el menú, abre **«Administración del colegio»**.
 
+**Desde el segundo equipo**, además de la contraseña te pide un código que llega al correo: en tu cuenta se ven los datos de todo el colegio, y así una contraseña robada no basta. Es una vez por equipo. En la administración, la contraseña se pide una vez al día.
+
 En **Inicio** verás la lista «Para dejar lista la intranet». Cada paso queda en verde cuando está hecho.
 
 ## 1. Colegio
@@ -17,13 +19,14 @@ En **Inicio** verás la lista «Para dejar lista la intranet». Cada paso queda 
 - **Módulos:** solo aparecen los que marques. Los de la intranet y los de la app van en grupos separados.
 - **Ícono de la app:** sale solo del logo. Al guardar, la app de las familias usa tu logo en la pantalla del celular.
 - **Anotaciones:** el cargo y los correos que reciben las faltas graves y gravísimas (hasta 6). Por ejemplo, Inspectoría General o Convivencia Escolar.
+- **Seguridad al entrar:** si quieres, el código al correo en un equipo nuevo también para todos los profesores.
 - **Notas:** el peso de las notas de proceso (el producto vale el resto) y el día en que empieza el 2° semestre.
 
 ## 2. Cursos
 
 - Agrega los cursos en el orden en que quieres verlos, por ejemplo «1° básico A».
 - Escribe las asignaturas de cada curso separadas por coma. Si dejas el campo vacío, se usan las asignaturas de base.
-- Elige al **profesor o profesora jefe** de cada curso. También puede marcarse solo desde la intranet si el curso no tiene jefe.
+- Elige al **profesor o profesora jefe** de cada curso. También puede marcarse solo desde la intranet si el curso no tiene jefe. En ese caso te aparece un aviso para **confirmarlo**: mientras tanto no ve las entrevistas de otros ni manda avisos a las familias.
 
 ## 3. Estudiantes
 
@@ -150,6 +153,15 @@ Los profesores cuentan lo que pasa en sus cursos con uno de diez diseños, y dir
 
 **Un profesor olvidó su contraseña.**
 Toca «Primera vez u olvidé mi contraseña» y crea una nueva con el código que le llega al correo.
+
+**Me llegó un código que no pedí.**
+Alguien escribió tu contraseña en otro equipo. No le des el código a nadie y crea una contraseña nueva con «Primera vez u olvidé mi contraseña»: se cierran las sesiones abiertas en todos los equipos.
+
+**¿Y en la sala de profesores?**
+Al entrar, marca «Este computador lo usan otras personas». La sesión se cierra al cerrar la pestaña o a los 30 minutos sin uso, y no queda nada en el equipo. Lo que se estaba escribiendo se recupera al volver a entrar en esa misma pestaña.
+
+**Un profesor dejó el colegio.**
+En «Profesores», toca «Sacar»: sus sesiones se cierran al instante. Lo que anotó se queda.
 
 **No le llega el código.**
 - Revisa la carpeta de spam.

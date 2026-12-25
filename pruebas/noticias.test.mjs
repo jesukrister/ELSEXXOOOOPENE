@@ -352,7 +352,7 @@ prueba("la limpieza saca las fotos que nunca llegaron y las autorizaciones de qu
 console.log("Mirar como otra persona, suspendido y plan sin app");
 // Una sesión de soporte (de solo mirar), firmada como la firmaría el servidor
 const carga = Buffer.from(JSON.stringify({ r: "p", id: "ana@colegio-ejemplo.test", v: uno("SELECT version FROM profesores WHERE correo = 'ana@colegio-ejemplo.test'").version, s: 1, e: Date.now() + HORA })).toString("base64url");
-const como = `${carga}.${createHmac("sha256", "curso|" + JSON.parse(uno("SELECT v FROM estado WHERE k = 'llave_curso'").v)).update(carga).digest("base64url")}`;
+const como = `${carga}.${createHmac("sha256", "curso|" + JSON.parse(uno("SELECT v FROM estado WHERE k = 'llave_curso'").v) + "|" + env.LLAVE_SECRETA).update(carga).digest("base64url")}`;
 [s, j] = await N(como, "", { ver: "mias" }); prueba("mirando como la profesora se ven sus noticias", s === 200 && j.ver === "mias", j);
 [s, j] = await N(como, "/guardar", matricula); prueba("…sin cambiar nada", s === 403 && /otra persona/.test(j.error), j);
 await modulos(adm, { appNoticias: false }); prueba("apagar la app esconde las noticias a las familias al tiro", !("noticias" in (await deFamilia(fam5))) && (await bajar(enlace)).estado === 404);

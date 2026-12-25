@@ -9,6 +9,7 @@ Una intranet para profesores y una app para familias y directivos, que se instal
 - Anotaciones con el reglamento de cada colegio. Las faltas graves se avisan por correo.
 - Registro de entrevistas, agenda de pruebas y guardado automático en el equipo.
 - PIN por equipo y copias de seguridad automáticas (antes de cada cambio y todas las noches).
+- Código al correo cuando la administración o la dirección entra en un equipo nuevo (opcional para todos los profesores), y un modo para computadores compartidos. La seguridad completa está en [docs/seguridad.md](docs/seguridad.md), lista para mostrársela a un colegio.
 - **Pruebas y hojas de respuestas** (módulo «pruebas», encendido de partida): CorrigeYa integrado como parte de la intranet, con su menú (Mis pruebas, Crear prueba, Corregir con la cámara, Resultados por curso, Ayuda), los colores, la letra y los títulos del colegio. Cada profe arma pruebas y guías con el membrete del colegio, imprime las hojas de respuestas y las corrige con la cámara. Sus cursos (uno por asignatura) y las listas con N° de lista y PIE llegan solos desde la intranet, sin RUT. Las pruebas y sus notas quedan en el computador de cada profe (no en el servidor del colegio), con respaldo descargable; en un computador compartido, cada profe tiene las suyas aparte.
 - **Banco de materiales** (módulo «materiales», apagado de partida): los profesores suben las guías, lecturas y presentaciones que hacen (PDF, Word, PowerPoint, Excel, OpenDocument, JPG o PNG de hasta 20 MB) o comparten un enlace, y todos pueden buscarlas, filtrarlas y descargarlas. Con «Solo para profesores» se guardan pautas y solucionarios. UTP y dirección ven todo lo subido y cuánto lleva cada profesor (también los que llevan 0), y pueden esconder o borrar. Los archivos quedan en el Google Drive de cada colegio, no en la base de datos.
 - **Noticias con diseño** (módulo «noticias», apagado de partida): los profesores escriben lo que pasa en sus cursos, eligen uno de [diez diseños](capturas/95-noticias-los-diez-disenos.png) (foto, titular, dato, cita, fecha, ficha, galería, felicitación, aviso y portada de diario) y lo envían. Dirección corrige, devuelve con un comentario o publica, y queda guardado quién la escribió y quién la aprobó. La imagen sale con el nombre, el color y el logo del colegio, y se descarga para una publicación o una historia de Instagram, para un sitio web o en una hoja carta. Desde la agenda, una salida o una reunión abre su noticia con los datos puestos. Al poner una foto se marca quién aparece: si a un estudiante le falta la autorización de imagen, la noticia no se puede publicar.
@@ -51,7 +52,7 @@ Necesitas Node.js 22.13 o más nuevo ([nodejs.org](https://nodejs.org), versión
 node scripts/local.mjs --demo --abrir
 ```
 
-Abre `http://localhost:8787/intranet/`. Puedes entrar como `direccion@demo.test` (administración) o `lenguaje@demo.test`, `matematica@demo.test`, etc. La contraseña de todos es `Demo.2026!`. La app está en `http://localhost:8787/app/`: la consola muestra el RUT y el código de un apoderado de prueba, y los directivos entran con su correo en «¿Trabajas en el colegio?». Todos los datos son inventados. Esto sirve para mostrársela a un colegio en una reunión.
+Abre `http://localhost:8787/intranet/`. Puedes entrar como `direccion@demo.test` (administración) o `lenguaje@demo.test`, `matematica@demo.test`, etc. La contraseña de todos es `Demo.2026!`; a `direccion@demo.test`, la primera vez en cada navegador, le pide además un código que sale en la consola. La app está en `http://localhost:8787/app/`: la consola muestra el RUT y el código de un apoderado de prueba, y los directivos entran con su correo en «¿Trabajas en el colegio?». Todos los datos son inventados. Esto sirve para mostrársela a un colegio en una reunión.
 
 Para un colegio vacío, usa `node scripts/local.mjs`. Ahí los códigos de entrada aparecen en la consola. Los datos quedan en `.local/`, y `--borrar` empieza de cero. La demo trae encendidos el banco de materiales y las noticias, conectados a un Google Drive de mentira (los archivos quedan en `.local/`). Hay noticias publicadas, dos por revisar y una devuelta; la página pública está en `http://localhost:8787/noticias/`. Si ya tenías la demo de antes, ábrela una vez con `--demo --borrar` para que traiga lo nuevo.
 
@@ -91,7 +92,7 @@ node scripts/nuevo-colegio.mjs --nombre "Colegio Los Andes" --admin direccion@co
 El script hace esto:
 1. Crea la base de datos `intranet-colegio-los-andes`.
 2. Publica la intranet, la administración y la app.
-3. Guarda las claves.
+3. Guarda las claves y crea la llave secreta del colegio (`LLAVE_SECRETA`), un número al azar que queda solo en Cloudflare.
 4. Deja creada la cuenta de administración del correo que indicaste.
 5. Escribe `colegios/colegio-los-andes.json`.
 
@@ -153,11 +154,25 @@ Cada colegio guarda copias de tres formas:
 
 Las notas no se copian a GitHub, a propósito, por privacidad.
 
-## 7. Pruebas
+## 7. Seguridad: lo que te toca a ti
+
+- **Verificación en dos pasos** en GitHub, Cloudflare y la cuenta de Google que manda los correos. Con cualquiera de las tres se llega a los datos de todos los colegios.
+- **Repositorio privado.** Las fichas de `colegios/` y los resúmenes de *Actions* dicen quiénes son tus clientes y sus direcciones.
+- **El permiso de Cloudflare** (`CLOUDFLARE_API_TOKEN`): solo tu cuenta y, si usas dominio, solo ese dominio. Cámbialo una vez al año y cada vez que alguien deje de trabajar contigo.
+- **`LLAVE_SECRETA` no se cambia.** Con ella se firman las sesiones y se cifran los códigos de las familias: si cambia, hay que imprimir los códigos de nuevo. *Estado de los colegios* avisa si a uno le falta o si cambió.
+- **Un tope de pedidos en Cloudflare**, si el colegio usa dominio propio: *Security › Security rules › Rate limiting rules*, por ejemplo 100 pedidos cada 10 segundos por conexión a `/curso/` y `/familia/`. El servidor ya limita los intentos para entrar; esto frena a quien solo quiere saturarlo.
+- **Al dar de baja un colegio**, borra también su dominio en Cloudflare para que nadie lo reutilice.
+- **Si se filtra una clave**, cámbiala en su servicio, ponla en los secretos de GitHub y vuelve a correr *Instalar un colegio nuevo* o *Actualizar los colegios*. Para cerrar de golpe todas las sesiones de un colegio: `npx wrangler d1 execute intranet-<colegio> --remote --command "UPDATE profesores SET version = version + 1"`.
+- **Nunca** pongas claves en el código, en un correo ni en un chat.
+
+## 8. Pruebas
 
 ```
-npm run probar            # servidor, app, banco de materiales, noticias, colegio grande, colores y archivos (unos segundos)
+npm run probar            # ataques simulados, servidor, app, banco de materiales, noticias, colegio grande, colores y archivos (medio minuto)
 node scripts/probar.mjs --navegador  # lo mismo y además todas las del navegador (necesitan Playwright y Chromium)
+node pruebas/ataques.test.mjs        # adivinar claves (de a cientos), sesiones falsas, datos de otros cursos y familias, inyección, cabeceras
+node pruebas/raros.test.mjs api      # repite cada llamada con miles de datos que no corresponden (api, app, materiales o noticias)
+node pruebas/ui-seguridad.test.mjs   # navegador: código malicioso en todos los textos, equipo nuevo, computador compartido, cierre sin uso
 node pruebas/ui.test.mjs             # navegador: intranet, administración y app
 node pruebas/ui-listas.test.mjs      # navegador: listas y notas en archivos de distintas partes, y la misma evaluación en dos equipos
 node pruebas/ui-materiales.test.mjs  # navegador: el banco de materiales de punta a punta

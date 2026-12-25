@@ -16,7 +16,7 @@ const { api, entrar, env, w, rutDe, NOMBRES, APELLIDOS, prueba, resumen, ORIGEN 
 const { CARPETA: SALIDA } = await import("./legible.mjs");
 
 // ---------- Colegio inventado ----------
-const adm = await entrar("direccion@colegio-ejemplo.test", "Direccion.2026");
+const adm = await entrar("direccion@colegio-ejemplo.test", "Rio.Verde.2026");
 const logo = "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64");
 await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: "#2d6a4f", logo,
   cursos: [{ nombre: "7° básico A", asignaturas: ["Lenguaje y Comunicación", "Matemática"] }, { nombre: "8° básico A", asignaturas: [] }],

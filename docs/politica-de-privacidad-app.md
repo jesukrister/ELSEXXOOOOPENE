@@ -20,6 +20,6 @@
 
 **Qué se guarda en tu celular.** La sesión, para no escribir el código cada vez, y una copia de lo último que viste, para mirarlo sin internet. Si el celular es compartido, toca «Salir» en «Ajustes».
 
-**Dónde se guardan los datos.** En servidores de Cloudflare fuera de Chile, en una base de datos solo del colegio, con conexión cifrada y copias de seguridad.
+**Dónde se guardan los datos.** En servidores de Cloudflare fuera de Chile, en una base de datos solo del colegio, con conexión cifrada y copias de seguridad. No se envían a servicios de inteligencia artificial.
 
 **Tus derechos.** Puedes pedir acceso, corrección o eliminación de los datos a [correo de contacto del colegio].

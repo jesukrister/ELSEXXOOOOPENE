@@ -11,15 +11,17 @@
      la que no se puede publicar una foto donde aparece.
    - Reglamento: las faltas (leves, graves y gravísimas) que salen como botones en «Anotaciones».
    - Respaldo: una copia de todo para guardar en el computador y el registro de cambios.
-   Usa la misma sesión de la intranet (se entra allá). El RUT de los estudiantes solo se ve aquí.
+   Usa la misma sesión de la intranet (se entra allá) y además pide la contraseña una vez al día: el RUT de los
+   estudiantes solo se ve aquí.
    ========================================================== */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const leerLS = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const leerSS = (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
-  const sesion = () => leerSS("idoc-intranet-corta") || leerLS("idoc-intranet") || "";
+  const CORTA = window.SESION_CORTA;
+  const sesion = () => CORTA.leer() || leerLS("idoc-intranet") || "";
+  const guardarSesion = (s) => { if (CORTA.leer()) CORTA.guardar(s); else try { localStorage.setItem("idoc-intranet", s); } catch (e) { /* sin almacenamiento */ } };
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   const listaY = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}` : l[0] || "");
   const norm = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -43,8 +45,39 @@
     const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(cuerpo || {}), sesion: sesion() }) });
     if (r.ok && comoTexto) return r.text();
     const j = await r.json().catch(() => ({}));
+    if (j.pideClave) { await confirmarClave(); return pedir(ruta, cuerpo, comoTexto); }
     if (!r.ok) { const e = new Error(j.error || "No se pudo conectar con el servidor."); e.salir = !!j.salir; e.estado = r.status; throw e; }
     return j;
+  }
+  // La contraseña, una vez al día: en un recuadro encima, para no perder lo que se estaba escribiendo. Al confirmar, sigue solo.
+  let confirmando = null;
+  function confirmarClave() {
+    return confirmando || (confirmando = new Promise((ok, mal) => {
+      const d = document.createElement("dialog"); d.className = "ad-clave";
+      d.innerHTML = `<form class="in-form" novalidate><h2>Escribe tu contraseña</h2>
+          <p class="in-ayuda">Aquí se ven los datos de todo el colegio: por seguridad, se pide una vez al día.</p>
+          <label class="campo">Contraseña<input type="password" name="clave" autocomplete="current-password" required></label>
+          <div role="alert"></div>
+          <div class="in-fila-botones"><button type="submit" class="btn">Seguir</button><button type="button" class="btn-texto">Cancelar</button></div></form>`;
+      const f = d.querySelector("form"), aviso = d.querySelector('[role="alert"]'), [seguir, cancelar] = d.querySelectorAll("button");
+      const fin = (e) => { confirmando = null; d.remove(); if (e) mal(e); else ok(); };
+      const cerrar = () => { const e = new Error("Para seguir en la administración hay que escribir la contraseña."); e.sinClave = true; fin(e); };
+      cancelar.addEventListener("click", cerrar);
+      d.addEventListener("cancel", (e) => { e.preventDefault(); cerrar(); });
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!f.elements.clave.value || seguir.disabled) return;
+        seguir.disabled = true; aviso.textContent = "";
+        try {
+          const r = await fetch("/colegio/confirmar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sesion: sesion(), clave: f.elements.clave.value }) }), j = await r.json().catch(() => ({}));
+          if (r.ok) { guardarSesion(j.sesion); fin(); return; }
+          if (j.salir) { const x = new Error(j.error); x.salir = true; fin(x); return; }
+          aviso.innerHTML = `<p class="insp__msg insp__msg--error">${esc(j.error || "No se pudo conectar con el servidor.")}</p>`; f.elements.clave.select();
+        } catch (x) { aviso.innerHTML = '<p class="insp__msg insp__msg--error">Se cortó la conexión. Inténtalo cuando tengas internet.</p>'; }
+        seguir.disabled = false;
+      });
+      document.body.append(d); d.showModal();
+    }));
   }
   function msg(texto, tipo) {
     const c = $("adMsg");
@@ -62,6 +95,8 @@
       msg(e && /Failed to fetch|Load failed|network/i.test(e.message || "") ? "Se cortó la conexión. Inténtalo cuando tengas internet." : (e && e.message) || "Algo falló.");
     } finally { ocupado = false; bs.forEach((b) => { if (b.isConnected) b.disabled = false; }); }
   }
+  // Con PIN o en un computador compartido: 30 minutos sin tocar nada y se cierra (y no quedan RUT en la pantalla)
+  CORTA.alDormir(() => { CORTA.guardar(null); D = null; document.querySelectorAll("dialog").forEach((d) => d.remove()); $("adMsg").innerHTML = ""; const h = $("adImprimir"); if (h) h.remove(); pintarSinSesion(); });
   function pintarSinSesion() {
     $("adTabs").hidden = true;
     $("admin").innerHTML = `<section class="tarjeta in-entrar"><h1 class="in-h1">Entra primero a la intranet</h1>
@@ -106,7 +141,7 @@
   /* ---------- Inicio ---------- */
   function pintarInicio(c) {
     const est = D.cursos.reduce((n, x) => n + x.estudiantes, 0), activos = D.profesores.filter((p) => p.activo).length;
-    const sinJefe = D.cursos.filter((x) => x.estudiantes && !x.jefe).length;
+    const sinJefe = D.cursos.filter((x) => x.estudiantes && !x.jefe).length, porConfirmar = D.cursos.filter((x) => x.jefeSolo).map((x) => x.curso);
     const mo = D.colegio.modulos, enDrive = [mo.materiales || mo.appMateriales ? "los materiales" : "", mo.noticias ? "las fotos de las noticias" : ""].filter(Boolean);
     const pasos = [
       [!!D.colegio.nombre && D.colegio.nombre !== "Mi colegio", "Datos del colegio", "Nombre, logo, color y a quién avisar las faltas graves.", "colegio"],
@@ -126,6 +161,7 @@
         <div><strong>${D.profesores.length}</strong>profesores</div><div><strong>${activos}</strong>ya entraron</div></div></section>
       <section class="tarjeta ad-sec"><h2>Para dejar lista la intranet</h2>
         <ol class="ad-pasos">${pasos.map(([ok, t, d, k]) => `<li><span class="ad-chip ${ok ? "ad-chip--si" : "ad-chip--no"}">${ok ? "Listo" : "Falta"}</span> <a href="#${k}"><strong>${t}</strong></a><br><span class="ad-bajo">${d}</span></li>`).join("")}</ol>
+        ${porConfirmar.length ? `<p class="in-ayuda">Falta confirmar al profesor/a jefe de ${esc(listaY(porConfirmar))}: se marcó en la intranet. Revísalo en <a href="#cursos">Cursos</a> (hasta entonces no ve las entrevistas de otros profesores ni publica avisos).</p>` : ""}
         ${sinJefe ? `<p class="in-ayuda">${plural(sinJefe, "curso no tiene", "cursos no tienen")} profesor/a jefe: asígnalo en «Cursos».</p>` : ""}
         ${D.correoListo ? "" : '<p class="insp__msg insp__msg--error">Falta activar el envío de correos: sin eso los profesores no reciben el código para entrar la primera vez. Avísale a quien instaló la intranet.</p>'}
         ${copias().mal ? `<p class="insp__msg insp__msg--error">${esc(copias().mal)} <a href="#respaldo">Ir a «Respaldo»</a></p>` : ""}</section>
@@ -148,10 +184,13 @@
             ${logo ? '<button type="button" class="btn-texto" data-a="logo-quitar">Quitar</button>' : ""}</div><span class="ad-bajo">PNG o JPG, idealmente cuadrado.</span></div>
         </div></section>
         <section class="tarjeta ad-sec"><h2>Módulos de la intranet</h2><p class="in-ayuda">Lo que no marques no aparece en la intranet de los profesores.</p>
-          <div class="ad-modulos">${Object.entries(D.modulos).filter(([k]) => !esApp(k)).map(casillaModulo).join("")}</div></section>
+          <div class="ad-modulos">${Object.entries(D.modulos).filter(([k]) => !esApp(k) && k !== "dosPasos").map(casillaModulo).join("")}</div></section>
         <section class="tarjeta ad-sec"><h2>App para familias y directivos</h2>
           <p class="in-ayuda">${D.planApp ? "Las familias entran con el RUT del estudiante y un código que imprimes en la pestaña «App». Ven las notas que anotan los profesores (si «Notas» está encendido), la agenda del curso y los avisos; las anotaciones, solo si las marcas aquí." : "Tu plan no incluye la app para familias. Si la quieren, pídesela a quien les instaló la intranet."}</p>
           <div class="ad-modulos">${Object.entries(D.modulos).filter(([k]) => esApp(k)).map(casillaModulo).join("")}</div></section>
+        <section class="tarjeta ad-sec"><h2>Seguridad al entrar</h2>
+          <p class="in-ayuda">Las cuentas con «Administración» o «Directivo» confirman con un código al correo la primera vez que entran en cada equipo: con la contraseña sola no basta. Puedes pedírselo a todos los profesores (cada uno necesita abrir su correo una vez por equipo).</p>
+          <div class="ad-modulos">${casillaModulo(["dosPasos", D.modulos.dosPasos])}</div></section>
         <section class="tarjeta ad-sec"><h2>Anotaciones: a quién avisar</h2><div class="ad-grid">
           <label class="campo">Cargo que recibe las faltas graves<input type="text" name="encargado" maxlength="60" value="${esc(C.encargado)}" placeholder="Ej.: Inspectoría General"></label>
           <label class="campo">Nombre del reglamento<input type="text" name="reglamento" maxlength="100" value="${esc(C.reglamento)}"></label>
@@ -243,7 +282,7 @@
         <td data-l="Asignaturas"><textarea data-cur="asignaturas" data-i="${i}" rows="2" placeholder="Si lo dejas vacío: las de base" aria-label="Asignaturas de ${esc(x.nombre)}">${esc(x.asignaturas)}</textarea>
           <button type="button" class="btn-texto ad-bajo" data-a="cur-copiar" data-i="${i}">Usar estas en todos</button></td>
         <td data-l="Estudiantes" class="ad-num">${d.estudiantes}</td>
-        <td data-l="Profesor/a jefe">${x.nuevo || x.nombre !== (D.cursos.find((y) => y.curso === x.nombre) || {}).curso ? '<span class="ad-bajo">Guarda primero</span>' : `<select data-a="cur-jefe" data-c="${esc(x.nombre)}" aria-label="Profesor/a jefe de ${esc(x.nombre)}">${opJefe(d.jefe)}</select>`}</td>
+        <td data-l="Profesor/a jefe">${x.nuevo || x.nombre !== (D.cursos.find((y) => y.curso === x.nombre) || {}).curso ? '<span class="ad-bajo">Guarda primero</span>' : `<select data-a="cur-jefe" data-c="${esc(x.nombre)}" aria-label="Profesor/a jefe de ${esc(x.nombre)}">${opJefe(d.jefe)}</select>${d.jefeSolo ? `<span class="ad-bajo">Se marcó en la intranet.</span> <button type="button" class="btn-texto" data-a="cur-confirmar" data-c="${esc(x.nombre)}" data-p="${esc(d.jefe)}">Confirmar</button>` : ""}`}</td>
         <td class="ad-acc"><button type="button" class="btn-texto" data-a="cur-subir" data-i="${i}" aria-label="Subir ${esc(x.nombre)}"${i ? "" : " disabled"}>↑</button><button type="button" class="btn-texto" data-a="cur-bajar" data-i="${i}" aria-label="Bajar ${esc(x.nombre)}"${i < st.cursos.length - 1 ? "" : " disabled"}>↓</button>
           ${d.estudiantes ? "" : `<button type="button" class="btn-texto" data-a="cur-quitar" data-i="${i}">Quitar</button>`}</td></tr>`; };
     c.innerHTML = `<h1 class="in-h1">Cursos y asignaturas</h1>
@@ -822,11 +861,13 @@
     const b = e.target.closest && e.target.closest("[data-a]");
     if (!b || b.tagName === "SELECT" || ocupado) return;
     const a = b.dataset.a, i = +b.dataset.i;
+    if (a === "reabrir") { iniciar(); return; }
     if (a === "logo-quitar") { leerFormColegio(); st.logo = ""; st.iconos = undefined; D.colegio.logo = ""; pintar(); return; }
     // Cursos
     if (a.startsWith("cur-")) leerCursos();
     if (a === "cur-subir" && i > 0) { const l = st.cursos; [l[i - 1], l[i]] = [l[i], l[i - 1]]; pintar(); return; }
     if (a === "cur-bajar" && i < st.cursos.length - 1) { const l = st.cursos; [l[i + 1], l[i]] = [l[i], l[i + 1]]; pintar(); return; }
+    if (a === "cur-confirmar") { trabajar(async () => { await pedir("/colegio/jefe", { curso: b.dataset.c, correo: b.dataset.p }); await cargar(true); pintar(); msg(`Listo: quedó confirmado/a como profesor/a jefe de ${b.dataset.c}.`, "ok"); }); return; }
     if (a === "cur-quitar") { st.cursos.splice(i, 1); pintar(); return; }
     if (a === "cur-copiar") { const v = st.cursos[i].asignaturas; st.cursos.forEach((x) => { x.asignaturas = v; }); pintar(); msg("Copié esas asignaturas en todos los cursos. Revisa y toca «Guardar cursos y asignaturas».", "ok"); return; }
     if (a === "cur-agregar") {
@@ -931,7 +972,8 @@
     if (a === "app-imprimir-uno") { const e2 = st.appCod.estudiantes.find((x) => x.rut === b.dataset.r); if (e2) imprimirHojas([e2]); return; }
     if (a === "app-csv") {
       const C = st.appCod, conEst = C.roles.includes("est");
-      const filas = C.estudiantes.map((e, k) => [k + 1, e.nombre, e.rut, e.apo ? e.apo.codigo : "", ...(conEst ? [e.est ? e.est.codigo : ""] : [])].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"));
+      // (un nombre que parta con = + - @ no se convierte en una fórmula al abrir la lista en Excel)
+      const filas = C.estudiantes.map((e, k) => [k + 1, e.nombre, e.rut, e.apo ? e.apo.codigo : "", ...(conEst ? [e.est ? e.est.codigo : ""] : [])].map((v) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(";"));
       descargar(`codigos-app-${norm(C.curso).replace(/[^a-z0-9]+/g, "-")}.csv`, "﻿" + ["N°;Estudiante;RUT;Código apoderado/a" + (conEst ? ";Código estudiante" : ""), ...filas].join("\n") + "\n");
       msg("Se descargó la lista. Tiene los códigos de acceso: guárdala en un lugar seguro y no la compartas.", "ok");
       return;
@@ -1004,13 +1046,14 @@
   document.addEventListener("submit", (e) => { if (e.target.id === "adMatForm") { e.preventDefault(); if (!ocupado) conectarDrive(); } });
 
   /* ---------- Inicio ---------- */
-  (async function iniciar() {
+  async function iniciar() {
     if (!sesion()) { pintarSinSesion(); return; }
     const k = location.hash.slice(1);
     if (TABS.some(([x]) => x === k)) st.tab = k;
     try { await cargar(); }
     catch (e) {
       if (e && e.salir) { pintarSinSesion(); return; }
+      if (e && e.sinClave) { $("admin").innerHTML = `<section class="tarjeta in-entrar"><h1 class="in-h1">Falta tu contraseña</h1><p class="in-ayuda">${esc(e.message)}</p><button type="button" class="btn btn--grande" data-a="reabrir">Escribirla</button><a class="btn-texto" href="../intranet/">Volver a la intranet</a></section>`; return; }
       $("admin").innerHTML = `<section class="tarjeta"><strong>${e && e.estado === 403 ? "Tu cuenta no tiene permiso de administración." : "No se pudo abrir la administración."}</strong><p>${esc(e && e.estado === 403 ? "Pide a quien administra la intranet de tu colegio que te dé «Administración»." : (e && e.message) || "")}</p><a class="btn btn--suave" href="../intranet/">Volver a la intranet</a></section>`;
       return;
     }
@@ -1019,5 +1062,6 @@
     if (st.tab === "app") cargarApp();
     if (st.tab === "materiales") cargarDrive();
     if (st.tab === "noticias") cargarImagen();
-  })();
+  }
+  iniciar();
 })();

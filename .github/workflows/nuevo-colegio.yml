@@ -4,6 +4,8 @@
 # en el resumen del trabajo. El Google Drive del colegio (para el banco de materiales) no se pone aquí: lo conecta el
 # colegio en su administración, pestaña «Materiales», y su clave nunca pasa por GitHub.
 # Secretos del repositorio: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CORREO_URL y CORREO_CLAVE.
+# Seguridad: las acciones van fijas por su número exacto (si alguien cambiara esas versiones, aquí no entra) y las bibliotecas se
+# instalan tal como están anotadas en package-lock.json, sin correr sus programas de instalación.
 name: Instalar un colegio nuevo
 on:
   workflow_dispatch:
@@ -45,12 +47,15 @@ concurrency:
 jobs:
   instalar:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Que el correo de la administración no quede a la vista en el registro
+        run: jq -r '.inputs.admin // empty' "$GITHUB_EVENT_PATH" | tr -d ' ' | while read -r c; do echo "::add-mask::$c"; done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Probar
         run: node scripts/probar.mjs
       - name: Instalar

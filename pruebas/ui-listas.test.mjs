@@ -27,7 +27,7 @@ const deGoogle = (nombre, filas) => archivo(nombre, filas.map((f) => f.map((v) =
 const libro = (nombre, hojas) => { const wb = X.utils.book_new(); for (const [n, filas, origen] of hojas) X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(filas, { origin: origen || "A1" }), n); return archivo(nombre, Buffer.from(X.write(wb, { type: "base64", bookType: path.extname(nombre).slice(1) }), "base64")); };
 
 // ---------- Un colegio inventado ----------
-const adm = await entrar(DIR, "Direccion.2026");
+const adm = await entrar(DIR, "Rio.Verde.2026");
 await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: COLOR, cursos: [{ nombre: C1, asignaturas: [] }, { nombre: C2, asignaturas: [] }, { nombre: C7, asignaturas: ["Lenguaje y Comunicación", MAT, "Historia"] }] } });
 await api("/colegio/estudiantes/importar", { sesion: adm, guardar: true, filas: Array.from({ length: 12 }, (_, i) => ({ rut: rutDe(23000000 + i), nombre: `${APELLIDOS[i % 10]}, ${NOMBRES[i]}`, curso: C7 })) });
 await api("/colegio/profesores/importar", { sesion: adm, guardar: true, profesores: [{ correo: "mate@colegio-ejemplo.test", nombre: "Jorge Matemática Prueba", cursos: [C7], asignaturas: { [C7]: [MAT] } }, { correo: "ayuda@colegio-ejemplo.test", nombre: "Sofía Ayudante Prueba", cursos: [C7], asignaturas: { [C7]: [MAT] } }] });

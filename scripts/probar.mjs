@@ -8,11 +8,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SERVIDOR = ["api", "app", "materiales", "noticias", "grande", "color", "archivos"];
-const NAVEGADOR = ["ui", "ui-listas", "ui-materiales", "ui-noticias", "disenos-noticias"];
+const SERVIDOR = ["ataques", "raros api", "raros app", "raros materiales", "raros noticias", "api", "app", "materiales", "noticias", "grande", "color", "archivos"];
+const NAVEGADOR = ["ui-seguridad", "ui", "ui-listas", "ui-materiales", "ui-noticias", "disenos-noticias"];
 
 const correr = (nombre) => new Promise((ok) => {
-  const p = spawn(process.execPath, ["--no-warnings", `pruebas/${nombre}.test.mjs`], { cwd: RAIZ });
+  const [archivo, ...datos] = nombre.split(" "), p = spawn(process.execPath, ["--no-warnings", `pruebas/${archivo}.test.mjs`, ...datos], { cwd: RAIZ });
   let salida = ""; for (const s of [p.stdout, p.stderr]) { s.setEncoding("utf8"); s.on("data", (t) => { salida += t; }); }
   p.on("close", (codigo) => ok({ nombre, codigo, salida }));
 });

@@ -65,7 +65,7 @@ const ASSETS = {
 };
 
 const { default: w } = await import("../servidor/worker.js");
-const env = { DB, ASSETS, CORREO_URL: CORREO, CORREO_CLAVE: "local", ADMIN_CORREO: a.demo ? "direccion@demo.test" : "admin@colegio.test", ADMIN_NOMBRE: "Dirección", COLEGIO_NOMBRE: a.demo ? "Colegio Demostración" : "Mi colegio" };
+const env = { DB, ASSETS, CORREO_URL: CORREO, CORREO_CLAVE: "local", LLAVE_SECRETA: "solo-para-este-computador", ADMIN_CORREO: a.demo ? "direccion@demo.test" : "admin@colegio.test", ADMIN_NOMBRE: "Dirección", COLEGIO_NOMBRE: a.demo ? "Colegio Demostración" : "Mi colegio" };
 
 const api = async (ruta, body) => {
   const r = await w.fetch(new Request(ORIGEN + ruta, { method: "POST", headers: { origin: ORIGEN, "Content-Type": "application/json", "cf-connecting-ip": "127.0.0.1" }, body: JSON.stringify(body) }), env);
@@ -187,7 +187,8 @@ const servidor = http.createServer(async (req, res) => {
     res.end(Buffer.from(await r.arrayBuffer()));
   } catch (e) { res.writeHead(500); res.end(String(e && e.stack || e)); }
 });
-servidor.listen(PUERTO, async () => {
+// («localhost»: solo se abre desde este computador, no desde los demás de la misma red)
+servidor.listen(PUERTO, "localhost", async () => {
   if (a.demo && nueva) { callado = true; await llenarDemo(); callado = false; }
   else if (a.demo) { try { demoFamilia = JSON.parse(fs.readFileSync(path.join(CARPETA, "demo-familia.json"), "utf8")); } catch (e) { /* demo antigua: sin código guardado */ } }
   console.log(`
@@ -196,7 +197,8 @@ servidor.listen(PUERTO, async () => {
   App familias:    ${ORIGEN}/app/${demoFamilia ? `   (apoderado de prueba: RUT ${demoFamilia.rut}, código ${demoFamilia.codigo})` : ""}${a.demo ? `
   Noticias:        ${ORIGEN}/noticias/   (página pública)` : ""}
   ${a.demo ? `Entra como direccion@demo.test (o lenguaje@, matematica@, historia@, ciencias@, ingles@demo.test)
-  con la contraseña Demo.2026!` : `Primera vez: entra con admin@colegio.test y toca «Primera vez u olvidé mi contraseña».
+  con la contraseña Demo.2026! La administración y la dirección, la primera vez en cada navegador, además
+  escriben un código que llega al correo: en esta demostración aparece aquí.` : `Primera vez: entra con admin@colegio.test y toca «Primera vez u olvidé mi contraseña».
   El código aparece aquí.`}
   Para cerrar: Ctrl+C (o cierra esta ventana)
 ${a.demo && !nueva && (!demoFamilia || demoFamilia.version !== versionCodigo()) ? `

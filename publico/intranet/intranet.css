@@ -105,6 +105,7 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .campo small { font-weight: 400; color: var(--suave); }
 .casilla { gap: .7rem; font-size: 1rem; padding: .3rem 0; cursor: pointer; }
 .casilla input { width: 1.35rem; height: 1.35rem; margin-top: .1rem; accent-color: var(--primario-linea); }
+.in-compartido small { display: block; color: var(--suave); font-size: .92rem; }
 
 /* Mensajes («Listo…» o un error) */
 .insp__msg { border-radius: 12px; padding: .85rem 1rem; font-weight: 600; font-size: 1rem; border: 1px solid; border-left-width: 5px; }

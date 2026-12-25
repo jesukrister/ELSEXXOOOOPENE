@@ -31,11 +31,13 @@
    ========================================================== */
 
 // Versión de este código (se ve en /estado)
-const VERSION = "2026-12-23-v2";
+const VERSION = "2026-12-25-v1";
 // Nombre del producto (aparece en los correos y en la intranet)
 const PRODUCTO = "Intranet Docente";
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const texto = (s) => new TextEncoder().encode(s);
+// Una tabla de opciones sin nada heredado: con lo que venga de afuera, «constructor» o «toString» no son opciones
+const tabla = (x) => Object.assign(Object.create(null), x);
 const AJUSTES_BASE = { primerCiclo: [1, 2, 3, 4], pesoProceso: 40, segundoSemestre: "07-01", inicioClases: "", finClases: "", invInicio: "", invFin: "" };
 let AJUSTES = { ...AJUSTES_BASE }, ajustesLeidos = 0;
 function limpiarAjustes(a) {
@@ -94,13 +96,29 @@ async function mismaClave(a, b) {
   for (let i = 0; i < u.length; i++) dif |= u[i] ^ v[i];
   return dif === 0;
 }
-const ITERACIONES = 20000;
+/* Contraseñas y PIN: se guarda solo su huella (PBKDF2 con una sal distinta para cada cuenta). Cloudflare deja hasta 100.000 vueltas
+   por llamada: se encadenan 6, las 600.000 que recomienda OWASP. Con el secreto LLAVE_SECRETA (lo crea el instalador y vive fuera
+   de la base) la huella además depende de él: quien consiga solo una copia de la base no puede ponerse a probar contraseñas.
+   Se guarda «6p$huella» (cuántas veces 100.000 y si lleva la llave): si algún día cambian, las de antes siguen sirviendo. */
+const VUELTAS = 6;
 const hexDe = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const deB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const PARECE_TOKEN = /\b(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})/;
-async function huella(clave, sal) {
-  const k = await crypto.subtle.importKey("raw", texto(clave), "PBKDF2", false, ["deriveBits"]);
-  return hexDe(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: texto(sal), iterations: ITERACIONES }, k, 256));
+const formatoHuella = () => `${VUELTAS}${ENV.LLAVE_SECRETA ? "p" : ""}`;
+async function huella(clave, sal, formato = formatoHuella()) {
+  let b = texto(clave);
+  if (formato.endsWith("p")) b = new Uint8Array(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", texto("clave|" + (ENV.LLAVE_SECRETA || "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), b));
+  for (let i = 0; i < (parseInt(formato, 10) || 1); i++)
+    b = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: texto(`${sal}|${i}`), iterations: 100000 }, await crypto.subtle.importKey("raw", b, "PBKDF2", false, ["deriveBits"]), 256));
+  return `${formato}$${hexDe(b)}`;
+}
+// ¿Es esa la clave? Se compara con el mismo formato con que se guardó
+const esClave = async (clave, sal, guardada) => mismaClave(await huella(clave, sal || "sin-cuenta", String(guardada || "").includes("$") ? String(guardada).split("$")[0] : undefined), guardada || "sin-clave");
+// Las primeras que prueba cualquiera: solo números (RUT, teléfono, fechas), casi puras letras iguales, palabras típicas con un año, o el propio correo
+const CLAVES_TIPICAS = /^(contrasena|contrasenia|password|passwd|pass|clave|miclave|qwerty(uiop)?|asdf(ghjkl)?|zxcvbnm|abc(d|de|def|defg|defgh)?|iloveyou|teamo|tequiero|hola|holamundo|admin(istrador|istradora|istracion)?|colegio|micolegio|escuela|liceo|profe(sor|sora)?|docente|intranet|director|directora|direccion|utp|chile|colocolo|santiago|usuario|bienvenid[oa]s?|secreto|princesa|matematicas?|lenguaje|historia|ciencias|ingles)$/;
+function claveDebil(clave, correo) {
+  const c = clave.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), letras = c.replace(/[^a-z]/g, ""), yo = String(correo || "").split("@")[0].replace(/[^a-z]/g, "");
+  return /^[\d\s.,/-]+$/.test(c) || new Set(c).size < 5 || CLAVES_TIPICAS.test(letras) || (yo.length > 2 && letras === yo);
 }
 const diaChile = (t) => new Intl.DateTimeFormat("sv", { timeZone: "America/Santiago" }).format(new Date(t));
 const hoyChile = () => diaChile(Date.now());
@@ -122,11 +140,58 @@ const anioEscolar = () => { const [y, m] = hoyChile().split("-").map(Number); re
 // Año de las listas: si el cierre de año se hizo de septiembre en adelante, ya son las del año siguiente
 async function anioLista(db) { const e = await leerEstado(db, "anio_lista"); return Math.max(anioEscolar(), (e && e.anio) || 0); }
 function respuesta(datos, origen, estado = 200) {
-  const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  const h = { ...CABECERAS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'", ...(origen ? {} : { "Cross-Origin-Resource-Policy": "same-origin" }) };
   if (origen) { h["Access-Control-Allow-Origin"] = origen; h["Vary"] = "Origin"; }
   return new Response(JSON.stringify(datos), { status: estado, headers: h });
 }
-const DURACION_PROFE = 120 * 864e5;
+/* La conexión de quien llama, para los topes de intentos. Con IPv6 a cada casa le dan millones de direcciones (un bloque /64): todo el
+   bloque cuenta como una sola; si no, bastaría con cambiar de dirección para seguir probando. */
+function conexionDe(req) {
+  const ip = String(req.headers.get("CF-Connecting-IP") || "?").trim().toLowerCase().slice(0, 64), v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (v4) return v4[1];
+  if (!ip.includes(":")) return ip;
+  const [a, b] = ip.split("::"), izq = a ? a.split(":") : [], der = b ? b.split(":") : [];
+  return [...izq, ...Array(b === undefined ? 0 : Math.max(0, 8 - izq.length - der.length)).fill("0"), ...der].slice(0, 4).map((x) => (parseInt(x, 16) || 0).toString(16)).join(":") + "::/64";
+}
+/* Lo que trae cada llamada: un objeto JSON con un tope de tamaño (más que eso llenaría la memoria del servidor), sin las llaves que
+   JavaScript trata distinto («__proto__», «toString»…) y sin los signos que no se ven: controles, y los que dan vuelta el orden de
+   las letras (sirven para disfrazar un nombre o un enlace). null = demasiado grande. */
+const INVISIBLES = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
+const LLAVES_RARAS = new Set(["__proto__", "constructor", "prototype", "toString", "valueOf", "toJSON", "hasOwnProperty"]);
+async function leerJson(req, tope) {
+  if (+(req.headers.get("Content-Length") || 0) > tope) return null;
+  const lector = req.body && req.body.getReader(), partes = [];
+  let n = 0;
+  while (lector) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    if ((n += value.length) > tope) { await lector.cancel().catch(() => null); return null; }
+    partes.push(value);
+  }
+  const todo = new Uint8Array(n); let i = 0;
+  for (const x of partes) { todo.set(x, i); i += x.length; }
+  try { const d = JSON.parse(new TextDecoder().decode(todo), (k, v) => (LLAVES_RARAS.has(k) ? undefined : typeof v === "string" ? v.replace(INVISIBLES, "") : v)); return d && typeof d === "object" && !Array.isArray(d) ? d : {}; } catch (e) { return {}; }
+}
+const minutosTxt = (n) => (n === 1 ? "1 minuto" : `${n} minutos`);
+/* Topes de intentos (contraseñas, códigos de las familias…). Cada intento se cuenta ANTES de revisar y en una sola consulta: aunque
+   lleguen cientos al mismo tiempo, la base los atiende en fila y solo alcanzan a revisarse los permitidos. llaves: [[llave, tope,
+   minutos]]; al llegar al tope se cierra por esos minutos, y el doble cada vez (hasta un día). Devuelve los minutos que faltan si
+   está cerrado (cerrado: true) o los que habrá que esperar si este intento falla. Las llaves terminan en el día: se borran solas. */
+async function tomarIntento(db, llaves) {
+  const ahora = Date.now(), min = (hasta) => Math.max(1, Math.ceil((hasta - ahora) / 60000));
+  const ya = (await db.prepare(`SELECT MAX(hasta) AS hasta FROM intentos WHERE ip IN ${EN_LISTA}`).bind(JSON.stringify(llaves.map(([k]) => k))).first()).hasta || 0;
+  if (ya > ahora) return { cerrado: true, minutos: min(ya) };
+  let hasta = 0;
+  for (const [k, tope, m] of llaves) {
+    const r = await db.prepare(`INSERT INTO intentos (ip, fallos, hasta) VALUES (?1, 1, 0) ON CONFLICT(ip) DO UPDATE SET fallos = fallos + 1,
+      hasta = CASE WHEN fallos + 1 >= ?2 THEN ?3 + MIN(?4 * (1 << MIN(fallos + 1 - ?2, 12)), 86400000) ELSE 0 END WHERE hasta <= ?3 RETURNING hasta`).bind(k, tope, ahora, m * 60000).first();
+    if (!r) return { cerrado: true, minutos: m };
+    hasta = Math.max(hasta, r.hasta);
+  }
+  return { cerrado: false, minutos: hasta ? min(hasta) : 0 };
+}
+const soltarIntentos = (db, llaves) => db.prepare(`DELETE FROM intentos WHERE ip IN ${EN_LISTA}`).bind(JSON.stringify(llaves.map(([k]) => k))).run();
+const DURACION_PROFE = 120 * 864e5, CLAVE_MIN = 10;
 const VIGENCIA_CODIGO = 15 * 60000;
 const TIPOS_FECHA = ["prueba", "trabajo", "salida", "reunion", "actividad", "otro"];
 // RUT: solo números y dígito verificador → «12345678-9». null si no es válido.
@@ -157,14 +222,26 @@ function rutsPosibles(v) {
 }
 const normalizarCorreo = (v) => { const c = String(v || "").trim().toLowerCase(); return /^[^\s@]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/.test(c) && c.length <= 120 ? c : null; };
 const ocultarCorreo = (c) => { const [u, d] = c.split("@"); return (u.length <= 2 ? u[0] + "*" : u.slice(0, 2) + "*".repeat(Math.min(u.length - 2, 6))) + "@" + d; };
-// Llave propia para firmar las sesiones (se crea sola la primera vez; no necesita secretos)
-async function llaveCurso(db, uso = "curso") {
+// Llave propia para firmar las sesiones (se crea sola la primera vez)
+const CON_SECRETO = ["curso", "familia", "equipo", "codigo", "codigo-app"];
+async function llaveCurso(db, uso = "curso", sinSecreto = false) {
   let k = await leerEstado(db, "llave_curso");
   if (!k) {
     await db.prepare("INSERT OR IGNORE INTO estado (k, v) VALUES ('llave_curso', ?)").bind(JSON.stringify(b64url(crypto.getRandomValues(new Uint8Array(32))))).run();
     k = await leerEstado(db, "llave_curso");
   }
-  return crypto.subtle.importKey("raw", texto(uso + "|" + k), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  // Las sesiones y los códigos además dependen del secreto LLAVE_SECRETA (fuera de la base): con una copia de la base no se puede
+  // fabricar una sesión ni leer el código de una familia
+  const s = CON_SECRETO.includes(uso) && ENV.LLAVE_SECRETA && !sinSecreto ? `|${ENV.LLAVE_SECRETA}` : "";
+  return crypto.subtle.importKey("raw", texto(uso + "|" + k + s), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+// ¿Está puesto el secreto, y es el de siempre? Si lo cambian, los códigos que ya se imprimieron para las familias dejan de servir:
+// se ve en /estado y al revisar los colegios (scripts/estado-colegios.mjs)
+async function estadoLlave(db) {
+  if (!ENV.LLAVE_SECRETA) return "falta";
+  const marca = hexDe(await crypto.subtle.sign("HMAC", await llaveCurso(db, "codigo"), texto("marca"))).slice(0, 16), antes = await leerEstado(db, "llave_marca");
+  if (!antes) await guardarEstado(db, "llave_marca", marca);
+  return !antes || antes === marca ? "ok" : "cambiada";
 }
 // Código de perfil para CorrigeYa dentro de la intranet: con él, CorrigeYa guarda aparte los datos de cada profe en
 // el navegador (en un computador compartido, cada uno ve solo lo suyo). Firmado con la llave del colegio.
@@ -176,9 +253,43 @@ async function sesionCurso(db, datos, duracion) {
   const p = b64url(texto(JSON.stringify({ ...datos, i: Date.now(), e: Date.now() + duracion })));
   return p + "." + b64url(await crypto.subtle.sign("HMAC", await llaveCurso(db), texto(p)));
 }
+/* Sesión de un profesor. k: cuándo escribió por última vez su contraseña o un código del correo (la administración lo pide cada 12
+   horas); c: acaba de entrar con un código; corta: la de un PIN o la de un computador compartido (dura 12 horas y no se renueva). */
+const sesionProfe = (db, correo, v, mas = {}) => sesionCurso(db, { r: "p", id: correo, v, ...mas }, mas.corta ? DURACION_PIN : DURACION_PROFE);
+const CONFIRMADO = 12 * 3600e3;
+const faltaConfirmar = (q) => !(q.sesionDatos && Date.now() - (q.sesionDatos.k || 0) < CONFIRMADO);
+const PIDE_CLAVE = { error: "Por seguridad, escribe tu contraseña para abrir la administración.", estado: 403, pideClave: true };
+/* Segundo paso. Las cuentas que ven a todo el colegio («Administración» y «Directivo») confirman con un código al correo la
+   primera vez en cada equipo: aunque alguien consiga la contraseña, sin el correo no entra. Con el módulo «dosPasos», todos los
+   profesores. El equipo guarda un comprobante firmado (dura 180 días y deja de servir al cambiar la contraseña). */
+const DURACION_EQUIPO = 180 * 864e5;
+async function comprobanteEquipo(db, correo, v) {
+  const k = await llaveCurso(db, "equipo"), p = b64url(texto(JSON.stringify({ q: hexDe(await crypto.subtle.sign("HMAC", k, texto("cuenta|" + correo))).slice(0, 24), v, e: Date.now() + DURACION_EQUIPO })));
+  return p + "." + b64url(await crypto.subtle.sign("HMAC", k, texto(p)));
+}
+async function equipoConocido(db, correo, v, lista) {
+  const k = await llaveCurso(db, "equipo"), yo = hexDe(await crypto.subtle.sign("HMAC", k, texto("cuenta|" + correo))).slice(0, 24);
+  for (const x of (Array.isArray(lista) ? lista : []).slice(0, 12)) {
+    const m = typeof x === "string" && /^([A-Za-z0-9_-]{10,300})\.([A-Za-z0-9_-]{20,})$/.exec(x);
+    if (!m || !(await crypto.subtle.verify("HMAC", k, deB64url(m[2]), texto(m[1])))) continue;
+    let d; try { d = JSON.parse(new TextDecoder().decode(deB64url(m[1]))); } catch (e) { continue; }
+    if (d.q === yo && d.v === v && d.e > Date.now()) return true;
+  }
+  return false;
+}
+async function entrarProfe(db, env, ip, d) {
+  const r = await revisarClave(db, ip, normalizarCorreo(d.correo), String(d.clave || "").slice(0, 100)), p = r.p;
+  if (!p) return r;
+  if ((p.admin || p.directivo || (await moduloActivo(db, "dosPasos"))) && env.CORREO_URL && env.CORREO_CLAVE && !(await equipoConocido(db, p.correo, p.version, d.equipos))) {
+    const c = await mandarCodigo(db, env, ip, p.correo, p.nombre, "profe", p.correo, "equipo");
+    // (429: el código de hace un momento todavía sirve)
+    return c.error && c.estado !== 429 ? c : { ...(c.error ? c : {}), pideCodigo: true, correo: ocultarCorreo(p.correo) };
+  }
+  return { sesion: await sesionProfe(db, p.correo, p.version, { k: Date.now(), ...(d.corta ? { corta: 1 } : {}) }) };
+}
 // Quién es la sesión: { rol: "profe", profe }. null si venció o ya no está en la lista de profesores.
 async function quienCurso(db, sesion) {
-  const m = /^([A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{20,})$/.exec(String(sesion || ""));
+  const m = typeof sesion === "string" && /^([A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{20,})$/.exec(sesion);
   if (!m || !(await crypto.subtle.verify("HMAC", await llaveCurso(db), deB64url(m[2]), texto(m[1])))) return null;
   let d; try { d = JSON.parse(new TextDecoder().decode(deB64url(m[1]))); } catch (e) { return null; }
   if (!d || d.e < Date.now()) return null;
@@ -187,16 +298,19 @@ async function quienCurso(db, sesion) {
   if (q) q.sesionDatos = d;
   return q;
 }
-// Límite de envíos: cada correo, 1 código por minuto y 6 por hora; cada conexión, 120 por hora (en un colegio todos salen a
-// internet por la misma: el primer día piden su código uno tras otro)
-async function puedeEnviarCodigo(db, ip, correo) {
-  const hora = Date.now() - 3600e3;
-  await db.prepare("DELETE FROM envios_codigo WHERE t < ?").bind(hora).run();
-  const porIp = await db.prepare("SELECT COUNT(*) AS n FROM envios_codigo WHERE ip = ?").bind(ip).first();
-  const porCorreo = await db.prepare("SELECT COUNT(*) AS n, MAX(t) AS ult FROM envios_codigo WHERE correo = ?").bind(correo).first();
-  if (porIp.n >= 120 || porCorreo.n >= 6) return "Se enviaron muchos códigos. Espera una hora e inténtalo de nuevo.";
-  if (porCorreo.ult && Date.now() - porCorreo.ult < 60e3) return "Ya enviamos un código hace menos de un minuto. Revisa el correo (también la carpeta de spam).";
-  return "";
+/* Límite de envíos: cada correo, 1 código por minuto, 6 por hora y 12 al día; cada conexión, 120 por hora (en un colegio todos salen a
+   internet por la misma: el primer día piden su código uno tras otro). El envío se anota ANTES de mandar el correo, en una sola
+   consulta: pedir cientos al mismo tiempo no llena la casilla de nadie ni gasta los correos del día. */
+async function puedeEnviarCodigo(db, ip, correo, t) {
+  const hora = t - 3600e3, dia = t - 864e5;
+  await db.prepare("DELETE FROM envios_codigo WHERE t < ?").bind(dia).run();
+  const r = await db.prepare(`INSERT INTO envios_codigo (ip, correo, t) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM envios_codigo WHERE ip = ?1 AND t > ?4) < 120
+    AND (SELECT COUNT(*) FROM envios_codigo WHERE correo = ?2 AND t > ?4) < 6 AND (SELECT COUNT(*) FROM envios_codigo WHERE correo = ?2) < 12
+    AND NOT EXISTS (SELECT 1 FROM envios_codigo WHERE correo = ?2 AND t > ?3 - 60000)`).bind(ip, correo, t, hora).run();
+  if (r.meta.changes) return "";
+  const c = await db.prepare("SELECT COUNT(*) AS dia, COALESCE(SUM(t > ?2), 0) AS n, MAX(t) AS ult FROM envios_codigo WHERE correo = ?1").bind(correo, hora).first();
+  return c.ult && t - c.ult < 60e3 && c.n < 6 ? "Ya enviamos un código hace menos de un minuto. Revisa el correo (también la carpeta de spam)."
+    : c.dia >= 12 ? "Hoy ya se enviaron muchos códigos a este correo. Usa el último que llegó o inténtalo mañana." : "Se enviaron muchos códigos. Espera una hora e inténtalo de nuevo.";
 }
 // Lo que dice una respuesta, en texto: sin <script> ni <style> (las páginas de error de Google parten con código, y el
 // mensaje útil, por ejemplo «Exception: … (línea 40, archivo "Código")», viene después) y sin etiquetas.
@@ -211,7 +325,7 @@ const causaScript = (r, resp, cual) => r.status === 0 ? `No se pudo conectar con
 // «exito»: lo que debe responder el script (los tipos nuevos responden otra cosa, para notar un script antiguo).
 async function llamarCorreo(db, env, datos, exito = /^\s*ok\s*$/i) {
   const r = await fetch(env.CORREO_URL, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ clave: env.CORREO_CLAVE, ...datos }) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e && e.message || e) }));
+    body: JSON.stringify({ clave: env.CORREO_CLAVE, cuenta: env.COLEGIO_NOMBRE || "", ...datos }) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e && e.message || e) }));
   const resp = await r.text().catch(() => "");
   if (r.ok && exito.test(resp)) {
     await db.prepare("INSERT INTO estado (k, v) VALUES ('correo', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(JSON.stringify({ ok: true, fecha: new Date().toISOString() })).run();
@@ -223,59 +337,62 @@ async function llamarCorreo(db, env, datos, exito = /^\s*ok\s*$/i) {
     respuesta: textoRespuesta(resp),
     causa: /^\s*no\s*$/i.test(resp) ? "El script respondió «no»: CORREO_CLAVE no es igual a la CLAVE del script, o el script publicado es una versión antigua (Implementar → Gestionar implementaciones → Nueva versión)."
       : r.status === 401 || r.status === 403 || /iniciar sesi|sign in|accounts\.google/i.test(resp) ? "Google pidió iniciar sesión: el acceso de la implementación debe ser «Cualquier usuario»."
+      : /^\s*cupo\s*$/i.test(resp) ? "Este colegio ya usó su parte de los correos de hoy (la cuenta de Google que los envía tiene un tope diario)."
       : !r.ok ? causaScript(r, resp, "correos")
       : "El script respondió algo inesperado.",
   })).run();
   return false;
 }
 // Envía un código de 6 dígitos al correo con el script de Google y lo guarda (solo su huella) por 15 minutos.
-
-async function mandarCodigo(db, env, ip, correo, nombre, quien, llave) {
-  const espera = await puedeEnviarCodigo(db, ip, correo);
+const huellaCodigo = async (db, llave, codigo) => hexDe(await crypto.subtle.sign("HMAC", await llaveCurso(db, "codigo"), texto(llave + "|" + codigo)));
+async function mandarCodigo(db, env, ip, correo, nombre, quien, llave, motivo) {
+  const t = Date.now(), espera = await puedeEnviarCodigo(db, ip, correo, t);
   if (espera) return { error: espera, estado: 429 };
   const codigo = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-  const hash = hexDe(await crypto.subtle.digest("SHA-256", texto(llave + "|" + codigo)));
-  if (!(await llamarCorreo(db, env, { tipo: "codigo", para: correo, codigo, nombre, quien, colegio: (await cargarColegio(db)).nombre }))) {
+  const hash = await huellaCodigo(db, llave, codigo);
+  if (!(await llamarCorreo(db, env, { tipo: "codigo", para: correo, codigo, nombre, quien, ...(motivo ? { motivo } : {}), colegio: (await cargarColegio(db)).nombre }))) {
+    await db.prepare("DELETE FROM envios_codigo WHERE ip = ? AND correo = ? AND t = ?").bind(ip, correo, t).run();
     return { error: "No se pudo enviar el correo con el código. Inténtalo de nuevo en unos minutos.", estado: 502 };
   }
-  await db.batch([
-    db.prepare("INSERT INTO codigos (correo, hash, vence, intentos) VALUES (?1, ?2, ?3, 0) ON CONFLICT(correo) DO UPDATE SET hash = ?2, vence = ?3, intentos = 0").bind(llave, hash, Date.now() + VIGENCIA_CODIGO),
-    db.prepare("INSERT INTO envios_codigo (ip, correo, t) VALUES (?, ?, ?)").bind(ip, correo, Date.now()),
-  ]);
+  await db.prepare("INSERT INTO codigos (correo, hash, vence, intentos) VALUES (?1, ?2, ?3, 0) ON CONFLICT(correo) DO UPDATE SET hash = ?2, vence = ?3, intentos = 0").bind(llave, hash, Date.now() + VIGENCIA_CODIGO).run();
   return { ok: true, correo: ocultarCorreo(correo) };
 }
-// Revisa el código escrito: true si es correcto (y lo borra), o el error. 5 intentos y hay que pedir otro.
+// Revisa el código escrito: true si es correcto (y lo borra), o el error. 5 intentos y hay que pedir otro: cada uno se cuenta antes
+// de revisarlo, en la misma consulta, y el bueno sirve una sola vez (aunque lleguen varios al mismo tiempo).
 async function comprobarCodigo(db, llave, codigo) {
   codigo = String(codigo || "").replace(/\D/g, "");
-  const reg = await db.prepare("SELECT hash, vence, intentos FROM codigos WHERE correo = ?").bind(llave).first();
-  if (!reg || reg.vence < Date.now() || reg.intentos >= 5) return { error: "El código venció. Pide uno nuevo.", estado: 401 };
-  const hash = hexDe(await crypto.subtle.digest("SHA-256", texto(llave + "|" + codigo)));
-  if (!(await mismaClave(hash, reg.hash))) {
-    await db.prepare("UPDATE codigos SET intentos = intentos + 1 WHERE correo = ?").bind(llave).run();
-    return { error: reg.intentos >= 4 ? "Código incorrecto. Pide uno nuevo." : "Código incorrecto. Revísalo e inténtalo otra vez.", estado: 401 };
-  }
-  await db.prepare("DELETE FROM codigos WHERE correo = ?").bind(llave).run();
+  const reg = await db.prepare("UPDATE codigos SET intentos = intentos + 1 WHERE correo = ? AND intentos < 5 AND vence > ? RETURNING hash, intentos").bind(llave, Date.now()).first();
+  if (!reg) return { error: "El código venció. Pide uno nuevo.", estado: 401 };
+  const hash = await huellaCodigo(db, llave, codigo);
+  if (!(await mismaClave(hash, reg.hash))) return { error: reg.intentos >= 5 ? "Código incorrecto. Pide uno nuevo." : "Código incorrecto. Revísalo e inténtalo otra vez.", estado: 401 };
+  const r = await db.prepare("DELETE FROM codigos WHERE correo = ? AND hash = ?").bind(llave, reg.hash).run();
+  if (!r.meta.changes) return { error: "Ese código ya se usó. Pide uno nuevo.", estado: 401 };
+  // Ya se usó: si entra enseguida en otro equipo puede pedir otro sin esperar el minuto (los topes de la hora y del día siguen)
+  await db.prepare("UPDATE envios_codigo SET t = t - 60000 WHERE correo = ?1 AND t > ?2 - 60000").bind(llave, Date.now()).run();
   return true;
 }
 /* Contraseña equivocada: con 5 intentos seguidos a una cuenta desde la misma conexión hay que esperar 15 minutos (y el doble
    cada vez). Como un colegio entero sale a internet por una sola conexión, el tope de la conexión es mucho más alto y vuelve a
    cero cuando alguien entra bien. El de la cuenta frena a quien prueba desde muchas conexiones; igual se puede entrar con el
-   código que llega al correo. */
-async function entrarProfe(db, ip, correo, clave) {
-  const ahora = Date.now(), hoy = hoyChile(), llaves = [[`curso|${ip}|${hoy}`, 60, 15], ...(correo ? [[`clave|${ip}|${correo}|${hoy}`, 5, 15], [`cuenta|${correo}|${hoy}`, 40, 60]] : [])];
-  const todas = JSON.stringify(llaves.map(([k]) => k)), minutos = (n) => (n === 1 ? "1 minuto" : `${n} minutos`);
-  const cerrada = (await db.prepare(`SELECT MAX(hasta) AS hasta FROM intentos WHERE ip IN ${EN_LISTA}`).bind(todas).first()).hasta || 0;
-  if (cerrada > ahora) return { error: `Demasiados intentos. Espera ${minutos(Math.ceil((cerrada - ahora) / 60000))} e inténtalo de nuevo, o entra con «Primera vez u olvidé mi contraseña».`, estado: 429 };
+   código que llega al correo. Devuelve { p } (la cuenta) o el error. */
+const TOPE_CUENTA = 40;
+async function revisarClave(db, ip, correo, clave) {
+  const hoy = hoyChile(), llaves = [[`curso|${ip}|${hoy}`, 60, 15], ...(correo ? [[`clave|${ip}|${correo}|${hoy}`, 5, 15], [`cuenta|${correo}|${hoy}`, TOPE_CUENTA, 60]] : [])];
+  const i = await tomarIntento(db, llaves);
+  if (i.cerrado) return { error: `Demasiados intentos. Espera ${minutosTxt(i.minutos)} e inténtalo de nuevo, o entra con «Primera vez u olvidé mi contraseña».`, estado: 429 };
   const p = correo && await db.prepare("SELECT * FROM profesores WHERE correo = ?").bind(correo).first();
   if (p && !p.hash) return { error: "Aún no creas tu contraseña. Toca «Primera vez u olvidé mi contraseña».", estado: 401 };
-  const h = await huella(clave, p ? p.sal : "sin-cuenta");
-  if (p && clave && await mismaClave(h, p.hash)) {
-    await db.prepare(`DELETE FROM intentos WHERE ip IN ${EN_LISTA}`).bind(todas).run();
-    return { sesion: await sesionCurso(db, { r: "p", id: p.correo, v: p.version }, DURACION_PROFE) };
+  // (aunque la cuenta no exista se hace el mismo trabajo: el tiempo de respuesta no dice si está en la lista)
+  const bien = await esClave(clave, p ? p.sal : "", p ? p.hash : "");
+  if (p && clave && bien) {
+    await soltarIntentos(db, llaves);
+    // Guardada con menos vueltas o sin la llave secreta: se guarda de nuevo, sin que la persona haga nada
+    if (!String(p.hash).startsWith(formatoHuella() + "$")) await db.prepare("UPDATE profesores SET hash = ? WHERE correo = ? AND hash = ?").bind(await huella(clave, p.sal), p.correo, p.hash).run();
+    return { p };
   }
-  let espera = 0;
-  for (const [k, tope, min] of llaves) espera = Math.max(espera, await anotarFallo(db, k, tope, min));
-  return { error: espera ? `Correo o contraseña incorrectos. Por seguridad, espera ${minutos(espera)} antes de volver a intentar, o entra con «Primera vez u olvidé mi contraseña».` : "Correo o contraseña incorrectos.", estado: 401 };
+  if (p && i.minutos >= 60 && ((await db.prepare("SELECT fallos FROM intentos WHERE ip = ?").bind(`cuenta|${correo}|${hoy}`).first()) || {}).fallos === TOPE_CUENTA)
+    await registrar(db, correo, "seguridad", `${TOPE_CUENTA} contraseñas equivocadas en el día: la cuenta quedó en espera`);
+  return { error: i.minutos ? `Correo o contraseña incorrectos. Por seguridad, espera ${minutosTxt(i.minutos)} antes de volver a intentar, o entra con «Primera vez u olvidé mi contraseña».` : "Correo o contraseña incorrectos.", estado: 401 };
 }
 // Revisa una fecha que envía un profesor
 function limpiarFecha(f, cursos) {
@@ -297,20 +414,8 @@ const agendaDesde = () => diaChile(Date.now() - 45 * 864e5);
 const fechasDe = async (db, cursos) => !cursos.length ? [] : (await db.prepare(
   `SELECT id, curso, fecha, fin, hora, titulo, tipo, descripcion, autor, asignatura, correo FROM fechas_curso WHERE curso IN ${EN_LISTA} AND COALESCE(NULLIF(fin, ''), fecha) >= ? ORDER BY fecha DESC, hora DESC, id DESC LIMIT 4000`)
   .bind(JSON.stringify(cursos), agendaDesde()).all()).results.reverse();
-// RUT o correo que no está en la lista: máximo 100 por hora desde una misma conexión (en una reunión, todo el curso usa el
-// wifi del colegio). Frena a quien prueba RUT al azar para encontrar estudiantes.
-const TOPE_NO_ENCONTRADO = 100;
-async function sinBusquedas(db, ip) {
-  const reg = await db.prepare("SELECT fallos, hasta FROM intentos WHERE ip = ?").bind("famnf|" + ip).first();
-  return reg && reg.fallos >= TOPE_NO_ENCONTRADO && reg.hasta > Date.now() ? "Demasiados intentos con RUT o correos que no están en la lista. Espera una hora e inténtalo de nuevo." : "";
-}
-async function noEncontrado(db, ip) {
-  const ahora = Date.now(), llave = "famnf|" + ip;
-  const reg = await db.prepare("SELECT fallos, hasta FROM intentos WHERE ip = ?").bind(llave).first();
-  const fallos = reg && reg.hasta > ahora ? reg.fallos + 1 : 1;
-  const hasta = fallos === 1 || fallos >= TOPE_NO_ENCONTRADO ? ahora + 3600e3 : reg.hasta;
-  await db.prepare("INSERT INTO intentos (ip, fallos, hasta) VALUES (?1, ?2, ?3) ON CONFLICT(ip) DO UPDATE SET fallos = ?2, hasta = ?3").bind(llave, fallos, hasta).run();
-}
+// Correos que no están en la lista: máximo 40 por hora desde una misma conexión (en un colegio todos salen por la misma)
+const TOPE_NO_ENCONTRADO = 40;
 const TIPOS_APOYO = ["PACI", "PIE", "Evaluación diferenciada", "Otro apoyo"];
 const MEDIDAS_APOYO = ["Más tiempo en las evaluaciones", "Prueba adaptada", "Leerle las instrucciones", "Instrucciones de a una", "Sentarse adelante",
   "Pausas durante la clase", "Apoyo visual (imágenes o esquemas)", "Revisar que anote las tareas"];
@@ -435,8 +540,8 @@ async function intranetProfe(db, q, ruta, d) {
     const c = await cuentaIntranet(db, anio, cursos);
     // Se entra una sola vez: si la sesión tiene más de una semana, va una nueva (la del PIN es corta y no se renueva)
     const d0 = q.sesionDatos || {}, dv = await db.prepare("SELECT version FROM profesores WHERE correo = ?").bind(p.correo).first();
-    const nueva = !q.soporte && !d0.pin && d0.e && d0.e - Date.now() < DURACION_PROFE - 7 * 864e5 && dv
-      ? { nuevaSesion: await sesionCurso(db, { r: "p", id: p.correo, v: dv.version }, DURACION_PROFE) } : {};
+    const nueva = !q.soporte && !d0.corta && d0.e && d0.e - Date.now() < DURACION_PROFE - 7 * 864e5 && dv
+      ? { nuevaSesion: await sesionProfe(db, p.correo, dv.version, d0.k ? { k: d0.k } : {}) } : {};
     // Para el menú: los módulos que el colegio tiene activos
     const mo = (await cargarColegio(db)).modulos, act = (k) => !!mo[k];
     const aj = await cargarAjustes(db);
@@ -646,7 +751,7 @@ const GRUPOS_EVALUACION = ["proceso", "producto"];
 // 1° o 2° semestre: el que eligió el profesor; si no, según la fecha (o el día en que se guardó) y «Ajustes»
 const semestreDeFecha = (iso) => (String(iso || "").slice(5, 10) >= AJUSTES.segundoSemestre ? "2" : "1");
 const semestreDe = (e) => (["1", "2"].includes(e.semestre) ? e.semestre : semestreDeFecha(e.fecha || new Date((e.t || Date.now()) - 3 * 3600e3).toISOString().slice(0, 10)));
-const GRAVEDAD_ANOT = { leve: "Falta leve", grave: "Falta grave", gravisima: "Falta gravísima" };
+const GRAVEDAD_ANOT = tabla({ leve: "Falta leve", grave: "Falta grave", gravisima: "Falta gravísima" });
 const cuandoChile = (t) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(t));
 // Un profesor anota a un estudiante de un curso donde hace clases (o es jefe), con las faltas del reglamento del colegio.
 // Leves: solo quedan registradas (el autor las puede borrar el mismo día). Graves y gravísimas: correo a quienes el
@@ -716,22 +821,22 @@ async function anotacionesProfe(db, env, q, ruta, d) {
   return datos({ nueva: r.id, avisos });
 }
 const MOTIVOS_ENTREVISTA = ["Rendimiento académico", "Asistencia o atrasos", "Conducta o convivencia", "Bienestar socioemocional", "La pidió el apoderado", "Seguimiento de acuerdos", "Otro motivo"];
-const CON_ENTREVISTA = { apoderado: "Apoderado/a", estudiante: "Estudiante", ambos: "Estudiante y apoderado/a", otro: "Otra persona" };
+const CON_ENTREVISTA = tabla({ apoderado: "Apoderado/a", estudiante: "Estudiante", ambos: "Estudiante y apoderado/a", otro: "Otra persona" });
 // Los cursos de un profesor en la intranet (donde hace clases o es jefe) y de cuáles es jefe
+// (quien se marcó a sí mismo como jefe ve las entrevistas de los demás recién cuando la administración lo confirma)
 async function cursosDelProfe(db, p) {
-  const jefes = await jefesDe(db, await anioLista(db));
-  const jefe = new Set([...jefes].filter(([, j]) => j.correo === p.correo).map(([c]) => c));
-  return { cursos: [...new Set([...p.cursos, ...jefe])], jefe };
+  const suyos = [...(await jefesDe(db, await anioLista(db)))].filter(([, j]) => j.correo === p.correo);
+  return { cursos: [...new Set([...p.cursos, ...suyos.map(([c]) => c)])], jefe: new Set(suyos.filter(([, j]) => !j.solo || p.admin).map(([c]) => c)), porConfirmar: suyos.filter(([, j]) => j.solo && !p.admin).map(([c]) => c) };
 }
 async function entrevistasProfe(db, q, ruta, d) {
   if (q.rol !== "profe") return { error: "Solo para profesores.", estado: 403 };
-  const p = q.profe, anio = anioEscolar(), { cursos, jefe } = await cursosDelProfe(db, p);
+  const p = q.profe, anio = anioEscolar(), { cursos, jefe, porConfirmar } = await cursosDelProfe(db, p);
   const lista = async (extra) => {
     const jc = [...jefe];
     const filas = (await db.prepare(`SELECT * FROM entrevistas WHERE anio = ? AND (autor = ? OR curso IN ${EN_LISTA}) ORDER BY fecha DESC, t DESC LIMIT 2000`)
       .bind(anio, p.correo, JSON.stringify(jc)).all()).results;
     const ids = await idsIntranet(db, [...new Set(filas.map((f) => f.rut))]);
-    return { anio, motivos: MOTIVOS_ENTREVISTA, con: CON_ENTREVISTA, jefe: jc,
+    return { anio, motivos: MOTIVOS_ENTREVISTA, con: CON_ENTREVISTA, jefe: jc, ...(porConfirmar.length ? { porConfirmar } : {}),
       entrevistas: filas.map((f) => ({ id: f.id, est: ids.get(f.rut), nombre: f.nombre || "", curso: f.curso, fecha: f.fecha, hora: f.hora || "", con: f.con, asistentes: f.asistentes || "",
         motivo: f.motivo, temas: f.temas || "", acuerdos: JSON.parse(f.acuerdos || "[]"), autor: f.autor_nombre || f.autor, mio: f.autor === p.correo && !q.soporte, t: f.t, creada: f.creada })), ...(extra || {}) };
   };
@@ -977,18 +1082,18 @@ async function pinIntranet(db, ip, ruta, d) {
   const pin = String(d.pin || "");
   if (ruta === "/curso/pin/entrar") {
     const equipo = String(d.equipo || "").slice(0, 80);
-    const r = equipo && await db.prepare("SELECT * FROM pines WHERE equipo = ?").bind(equipo).first();
+    // Cada intento se cuenta antes de revisarlo, en la misma consulta: aunque lleguen cientos a la vez, solo se revisan 5
+    const r = equipo && await db.prepare("UPDATE pines SET fallos = fallos + 1 WHERE equipo = ? AND fallos < 5 RETURNING *").bind(equipo).first();
     if (!r) return { error: "Este equipo ya no tiene PIN. Entra con tu correo.", estado: 401, sinPin: true };
+    const borrar = () => db.prepare("DELETE FROM pines WHERE equipo = ?").bind(equipo).run();
     const p = await db.prepare("SELECT correo, version FROM profesores WHERE correo = ?").bind(r.correo).first();
-    if (!p || p.version !== r.version) { await db.prepare("DELETE FROM pines WHERE equipo = ?").bind(equipo).run(); return { error: "Tu contraseña cambió: entra de nuevo con tu correo y crea otro PIN.", estado: 401, sinPin: true }; }
-    if (/^\d{4}$/.test(pin) && await mismaClave(await huella(pin, r.sal), r.hash)) {
+    if (!p || p.version !== r.version) { await borrar(); return { error: "Tu contraseña cambió: entra de nuevo con tu correo y crea otro PIN.", estado: 401, sinPin: true }; }
+    if (/^\d{4}$/.test(pin) && await esClave(pin, r.sal, r.hash)) {
       await db.prepare("UPDATE pines SET fallos = 0, t = ? WHERE equipo = ?").bind(Date.now(), equipo).run();
-      return { sesion: await sesionCurso(db, { r: "p", id: p.correo, v: p.version, pin: 1 }, DURACION_PIN) };
+      return { sesion: await sesionProfe(db, p.correo, p.version, { corta: 1 }), ...(r.fallos > 1 ? { fallidos: r.fallos - 1 } : {}) };
     }
-    const fallos = (r.fallos || 0) + 1;
-    if (fallos >= 5) { await db.prepare("DELETE FROM pines WHERE equipo = ?").bind(equipo).run(); return { error: "PIN equivocado 5 veces: por seguridad se borró. Entra con tu correo y crea uno nuevo.", estado: 401, sinPin: true }; }
-    await db.prepare("UPDATE pines SET fallos = ? WHERE equipo = ?").bind(fallos, equipo).run();
-    return { error: `PIN equivocado. Te ${5 - fallos === 1 ? "queda 1 intento" : `quedan ${5 - fallos} intentos`}.`, estado: 401 };
+    if (r.fallos >= 5) { await borrar(); return { error: "PIN equivocado 5 veces: por seguridad se borró. Entra con tu correo y crea uno nuevo.", estado: 401, sinPin: true }; }
+    return { error: `PIN equivocado. Te ${5 - r.fallos === 1 ? "queda 1 intento" : `quedan ${5 - r.fallos} intentos`}.`, estado: 401 };
   }
   const q = await quienCurso(db, d.sesion);
   if (!q || q.rol !== "profe") return { error: "La sesión venció. Vuelve a entrar.", estado: 401, salir: true };
@@ -1003,11 +1108,12 @@ async function pinIntranet(db, ip, ruta, d) {
     await db.prepare("DELETE FROM pines WHERE correo = ?1 AND equipo NOT IN (SELECT equipo FROM pines WHERE correo = ?1 ORDER BY t DESC LIMIT 4)").bind(q.profe.correo).run();
     const equipo = b64url(crypto.getRandomValues(new Uint8Array(24))), sal = b64url(crypto.getRandomValues(new Uint8Array(16)));
     await db.prepare("INSERT INTO pines (equipo, correo, hash, sal, version, fallos, t) VALUES (?, ?, ?, ?, ?, 0, ?)").bind(equipo, q.profe.correo, await huella(pin, sal), sal, v, Date.now()).run();
-    return { ok: true, equipo, sesion: await sesionCurso(db, { r: "p", id: q.profe.correo, v, pin: 1 }, DURACION_PIN) };
+    return { ok: true, equipo, sesion: await sesionProfe(db, q.profe.correo, v, { corta: 1 }) };
   }
   if (ruta === "/curso/pin/quitar") {
     await db.prepare("DELETE FROM pines WHERE equipo = ? AND correo = ?").bind(String(d.equipo || "").slice(0, 80), q.profe.correo).run();
-    return { ok: true, sesion: await sesionCurso(db, { r: "p", id: q.profe.correo, v }, DURACION_PROFE) };
+    // Sigue abierta hoy; después se entra con la contraseña (con el PIN solo no se consigue una sesión larga)
+    return { ok: true, sesion: await sesionProfe(db, q.profe.correo, v, { corta: 1 }) };
   }
   return { error: "No encontrado", estado: 404 };
 }
@@ -1079,29 +1185,32 @@ async function preparar(db, env) {
   // Primera cuenta de administración: la que se anotó al instalar (secreto ADMIN_CORREO). Si ya hay una, no se toca.
   const primera = normalizarCorreo(env && env.ADMIN_CORREO);
   if (primera && !(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first())) {
-    await db.prepare("INSERT INTO profesores (correo, nombre, cursos, asignaturas, version, admin) VALUES (?1, ?2, '[]', '{}', 1, 1) ON CONFLICT(correo) DO UPDATE SET admin = 1")
-      .bind(primera, String((env && env.ADMIN_NOMBRE) || "Administración").slice(0, 80)).run();
+    await db.prepare("INSERT INTO profesores (correo, nombre, cursos, asignaturas, version, admin) VALUES (?1, ?2, '[]', '{}', ?3, 1) ON CONFLICT(correo) DO UPDATE SET admin = 1")
+      .bind(primera, String((env && env.ADMIN_NOMBRE) || "Administración").slice(0, 80), versionNueva()).run();
   }
   preparada = true;
 }
+// Desde qué número parten las sesiones de una cuenta (o de un código) nueva: si se borra y se vuelve a crear, las de antes no reviven
+const versionNueva = () => Math.floor(Date.now() / 1000);
 const guardarEstado = (db, k, v) => db.prepare("INSERT INTO estado (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2").bind(k, JSON.stringify(v)).run();
 
 /* ---------- Datos del colegio (los cambia la administración del colegio en /admin/) ----------
    Nombre, color, logo, cursos con sus asignaturas, módulos encendidos y a quién avisar las faltas graves. */
-const MODULOS = {
+const MODULOS = tabla({
   notas: "Notas", libro: "Pasar al libro de clases", notasAnio: "Notas de todo el año", ordenLista: "Orden de la lista",
   anotaciones: "Anotaciones", entrevistas: "Registro de entrevistas", agenda: "Agenda de pruebas y entregas", borradores: "Guardado automático en el equipo",
   pruebas: "Pruebas y hojas de respuestas (CorrigeYa)", materiales: "Banco de materiales",
   noticias: "Noticias con diseño", webNoticias: "Página pública de noticias",
   app: "App para familias", appNotas: "Notas en la app", appEstudiantes: "Los estudiantes también entran a la app", appAnotaciones: "Anotaciones en la app", appMateriales: "Materiales de estudio en la app", appNoticias: "Noticias en la app",
   direccion: "Resumen para directivos",
-};
+  dosPasos: "Código al correo en cada equipo nuevo, para todos los profesores",
+});
 // Los de la app (no vienen en el plan «intranet»)
 const MODULOS_APP = ["app", "appNotas", "appEstudiantes", "appAnotaciones", "appMateriales", "appNoticias", "direccion"];
 // Al instalar, todo parte encendido menos las anotaciones en la app (el colegio decide si las familias las ven), el banco
 // de materiales, que tiene dos interruptores: uno para los profesores y otro para que lo vean las familias, y las
 // noticias, que tienen tres: la intranet, la app y la página pública
-const MODULOS_APAGADOS = ["appAnotaciones", "materiales", "appMateriales", "noticias", "appNoticias", "webNoticias"];
+const MODULOS_APAGADOS = ["dosPasos", "appAnotaciones", "materiales", "appMateriales", "noticias", "appNoticias", "webNoticias"];
 // Las variables de este colegio (las pone cada llamada; las usan los datos del colegio)
 let ENV = {};
 const conApp = (env) => String((env || ENV).PLAN || "").trim().toLowerCase() !== "intranet";
@@ -1204,10 +1313,12 @@ async function buscarCuenta(db, id) {
 async function enviarCodigo(db, env, ip, d) {
   if (!env.CORREO_URL || !env.CORREO_CLAVE) return { error: "Falta activar el envío de códigos por correo. Avísale a la administración del colegio.", estado: 503 };
   const id = String(d.id || "").trim().slice(0, 120);
-  const limite = await sinBusquedas(db, ip);
-  if (limite) return { error: limite, estado: 429 };
+  // (el cupo se toma antes de buscar y se devuelve si está: así no sirve pedir muchos al mismo tiempo)
+  const cupo = `nolista|${ip}|${new Date().getUTCHours()}|${hoyChile()}`;
+  if (!(await tomarCupo(db, cupo, TOPE_NO_ENCONTRADO))) return { error: "Demasiados intentos con correos que no están en la lista. Espera una hora e inténtalo de nuevo.", estado: 429 };
   const c = await buscarCuenta(db, id);
-  if (!c) { await noEncontrado(db, ip); return { error: "Ese correo no está en la lista de profesores. Pide a la administración del colegio que te agregue.", estado: 404 }; }
+  if (!c) return { error: "Ese correo no está en la lista de profesores. Pide a la administración del colegio que te agregue.", estado: 404 };
+  await devolverCupo(db, cupo);
   return mandarCodigo(db, env, ip, c.correo, c.nombre, "profe", c.correo);
 }
 async function verificarCodigo(db, d) {
@@ -1215,8 +1326,8 @@ async function verificarCodigo(db, d) {
   if (!c) return { error: "El código venció. Pide uno nuevo.", estado: 401 };
   const ok = await comprobarCodigo(db, c.correo, d.codigo);
   if (ok !== true) return ok;
-  const p = await db.prepare("SELECT version FROM profesores WHERE correo = ?").bind(c.correo).first();
-  return { sesion: await sesionCurso(db, { r: "p", id: c.correo, v: p.version }, DURACION_PROFE), crearClave: true };
+  const p = await db.prepare("SELECT version, hash FROM profesores WHERE correo = ?").bind(c.correo).first();
+  return { sesion: await sesionProfe(db, c.correo, p.version, { k: Date.now(), c: 1, ...(d.corta ? { corta: 1 } : {}) }), crearClave: !p.hash, equipo: await comprobanteEquipo(db, c.correo, p.version) };
 }
 
 /* ---------- Agenda: pruebas, trabajos y actividades de cada curso ---------- */
@@ -1269,13 +1380,12 @@ async function fechasProfe(db, q, ruta, d) {
 
 /* ---------- Rutas de los profesores ---------- */
 const MODULO_DE_RUTA = [["/curso/evaluaciones", "notas"], ["/curso/anotaciones", "anotaciones"], ["/curso/entrevistas", "entrevistas"], ["/curso/fecha", "agenda"], ["/curso/materiales", "materiales"], ["/curso/noticias", "noticias"]];
-async function rutaCurso(db, env, req, url) {
-  const d = await req.json().catch(() => ({}));
-  const ip = req.headers.get("CF-Connecting-IP") || "?";
+async function rutaCurso(db, env, req, url, d) {
+  const ip = conexionDe(req);
   if (url.pathname === "/curso/codigo") return enviarCodigo(db, env, ip, d);
   if (url.pathname === "/curso/verificar") return verificarCodigo(db, d);
   if (url.pathname.startsWith("/curso/pin/")) return pinIntranet(db, ip, url.pathname, d);
-  if (url.pathname === "/curso/entrar") return entrarProfe(db, ip, normalizarCorreo(d.correo), String(d.clave || "").slice(0, 100));
+  if (url.pathname === "/curso/entrar") return entrarProfe(db, env, ip, d);
   const q = await quienCurso(db, d.sesion);
   if (!q) return { error: "La sesión venció o ya no estás en la lista del colegio. Vuelve a entrar.", estado: 401, salir: true };
   const mod = (MODULO_DE_RUTA.find(([r]) => url.pathname === r || url.pathname.startsWith(r + "/") || (r === "/curso/fecha" && url.pathname === "/curso/fechas")) || [])[1];
@@ -1283,12 +1393,15 @@ async function rutaCurso(db, env, req, url) {
   const p = url.pathname;
   if (p === "/curso/yo") return { rol: "profe", nombre: q.profe.nombre, cursos: q.profe.cursos, asignaturas: q.profe.asignaturas, conClave: q.profe.conClave, admin: q.profe.admin, directivo: q.profe.directivo };
   if (p === "/curso/clave") {
-    const clave = String(d.clave || "");
-    if (clave.length < 8 || clave.length > 100) return { error: "La contraseña debe tener al menos 8 caracteres.", estado: 400 };
+    // Solo recién entrando con el código del correo: con una sesión que quedó abierta nadie se puede quedar con la cuenta
+    const clave = String(d.clave || ""), s = q.sesionDatos || {}, correo = q.profe.correo;
+    if (!s.c || Date.now() - s.i > 30 * 60e3) return { error: "Para cambiar tu contraseña, sal y toca «Primera vez u olvidé mi contraseña»: te llega un código al correo.", estado: 403 };
+    if (clave.length < CLAVE_MIN || clave.length > 100) return { error: `La contraseña debe tener al menos ${CLAVE_MIN} caracteres.`, estado: 400 };
+    if (claveDebil(clave, correo)) return { error: "Esa contraseña es de las primeras que prueba cualquiera (solo números, tu nombre o una palabra típica). Elige otra: por ejemplo, tres palabras que no tengan relación.", estado: 400 };
     const sal = hexDe(crypto.getRandomValues(new Uint8Array(16)));
-    await db.prepare("UPDATE profesores SET sal = ?, hash = ?, version = version + 1 WHERE correo = ?").bind(sal, await huella(clave, sal), q.profe.correo).run();
-    const v = await db.prepare("SELECT version FROM profesores WHERE correo = ?").bind(q.profe.correo).first();
-    return { ok: true, sesion: await sesionCurso(db, { r: "p", id: q.profe.correo, v: v.version }, DURACION_PROFE) };
+    const v = await db.prepare("UPDATE profesores SET sal = ?, hash = ?, version = version + 1 WHERE correo = ? AND version = ? RETURNING version").bind(sal, await huella(clave, sal), correo, s.v).first();
+    if (!v) return { error: "Tu contraseña ya se cambió desde otro lugar. Vuelve a entrar.", estado: 409, salir: true };
+    return { ok: true, sesion: await sesionProfe(db, correo, v.version, { k: Date.now(), ...(s.corta ? { corta: 1 } : {}) }), equipo: await comprobanteEquipo(db, correo, v.version) };
   }
   if (p === "/curso/fechas" || p === "/curso/fecha" || p === "/curso/fecha/borrar") return fechasProfe(db, q, p, d);
   if (p.startsWith("/curso/evaluaciones")) return evaluacionesProfe(db, q, p, d);
@@ -1313,15 +1426,15 @@ async function rutaCurso(db, env, req, url) {
      permiso al usarse. Las familias solo pueden abrir lo de su curso que no es «Solo para profesores» ni está escondido.
    - Dos interruptores independientes, apagados al inicio: «materiales» (la intranet) y «appMateriales» (la app).
    ========================================================== */
-const MAT_TIPOS = { guia: "Guía", lectura: "Lectura", presentacion: "Presentación", video: "Video", ejercicios: "Ejercicios", resumen: "Resumen", otro: "Otro" };
+const MAT_TIPOS = tabla({ guia: "Guía", lectura: "Lectura", presentacion: "Presentación", video: "Video", ejercicios: "Ejercicios", resumen: "Resumen", otro: "Otro" });
 const MAT_MAX = 20 * 1024 * 1024, MAT_POR_DIA = 40, MAT_PAGINA = 40, MAT_EN_APP = 300;
 const DURACION_ARCHIVO = 10 * 60e3, DURACION_BOLETO = 30 * 60e3;
 // Para lo que no es de una asignatura (hábitos de estudio, biblioteca, orientación al apoderado…)
 const MAT_GENERAL = "General";
 const OFFICE = "application/vnd.openxmlformats-officedocument.", ODF = "application/vnd.oasis.opendocument.";
-const MAT_EXT = { pdf: "application/pdf", doc: "application/msword", docx: OFFICE + "wordprocessingml.document", ppt: "application/vnd.ms-powerpoint", pptx: OFFICE + "presentationml.presentation",
+const MAT_EXT = tabla({ pdf: "application/pdf", doc: "application/msword", docx: OFFICE + "wordprocessingml.document", ppt: "application/vnd.ms-powerpoint", pptx: OFFICE + "presentationml.presentation",
   pps: "application/vnd.ms-powerpoint", ppsx: OFFICE + "presentationml.slideshow", xls: "application/vnd.ms-excel", xlsx: OFFICE + "spreadsheetml.sheet",
-  odt: ODF + "text", odp: ODF + "presentation", ods: ODF + "spreadsheet", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+  odt: ODF + "text", odp: ODF + "presentation", ods: ODF + "spreadsheet", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" });
 const SIN_DRIVE = { error: "Por ahora no se pueden subir archivos: falta conectar el Google Drive del colegio. Mientras tanto, comparte un enlace.", estado: 503, sinDrive: true };
 const MAT_LIMITE = { error: `Ya subiste ${MAT_POR_DIA} materiales hoy, que es el máximo por día. Mañana puedes seguir.`, estado: 429 };
 // Todo menos «busca», que se vuelve a armar sola: lo que va en los respaldos
@@ -1730,7 +1843,7 @@ async function entregarArchivo(db, env, f, quien) {
 }
 const paginaArchivo = (titulo, detalle, estado) => new Response(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titulo}</title>
 <body style="font:17px/1.5 Inter,system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f4f5f7;color:#151821;text-align:center;padding:1.5rem;box-sizing:border-box"><main style="max-width:26rem"><h1 style="font-size:1.35rem;margin:0 0 .5rem">${titulo}</h1><p style="margin:0;color:#4a5160">${detalle}</p></main></body></html>`,
-  { status: estado, headers: { ...CABECERAS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+  { status: estado, headers: { ...CABECERAS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
 async function abrirArchivo(db, env, req, url) {
   if (req.method !== "GET" && req.method !== "HEAD") return paginaArchivo("No se puede abrir así", "Vuelve a la intranet o a la app y toca de nuevo el material.", 405);
   if (env.SUSPENDIDO === "1") return paginaArchivo("Los materiales no están disponibles", "La intranet del colegio está suspendida por ahora.", 503);
@@ -1779,8 +1892,8 @@ async function abrirMaterialFamilia(db, env, est, d) {
 }
 
 /* ---------- Panel: UTP y dirección (cuentas con «Directivo» o «Administración») ---------- */
-async function panelMateriales(db, env, req, url) {
-  const d = await req.json().catch(() => ({})), q = await quienCurso(db, d.sesion);
+async function panelMateriales(db, env, url, d) {
+  const q = await quienCurso(db, d.sesion);
   if (!q) return { error: "La sesión venció. Vuelve a entrar.", estado: 401, salir: true };
   const p = q.profe, ruta = url.pathname;
   if (!p.admin && !p.directivo) return { error: "Esta parte es para UTP y dirección.", estado: 403 };
@@ -1883,16 +1996,16 @@ async function driveColegio(db, env, ruta, d, yo) {
    - Tres interruptores, apagados al inicio: «noticias» (la intranet), «appNoticias» (la app) y «webNoticias» (/noticias/).
    ========================================================== */
 // Lo que lleva cada diseño, en el orden en que se escribe. pide: lo que no puede faltar; fotos: cuántas acepta
-const NOT_DISENOS = {
+const NOT_DISENOS = tabla({
   foto: { campos: ["etiqueta", "titulo", "bajada"], pide: ["titulo"], fotos: 1 }, titular: { campos: ["etiqueta", "titulo", "bajada"], pide: ["titulo"] },
   dato: { campos: ["etiqueta", "numero", "titulo", "bajada"], pide: ["numero", "titulo"] }, cita: { campos: ["frase", "autor", "cargo"], pide: ["frase", "autor"], fotos: 1 },
   fecha: { campos: ["titulo", "dia", "hora", "lugar"], pide: ["titulo", "dia"] }, ficha: { campos: ["etiqueta", "titulo", "filas"], pide: ["titulo", "filas"] },
   galeria: { campos: ["titulo", "bajada"], pide: ["titulo"], fotos: 4 }, felicita: { campos: ["etiqueta", "nombre", "titulo", "curso"], pide: ["nombre", "titulo"], fotos: 1 },
   aviso: { campos: ["nivel", "titulo", "bajada", "vence"], pide: ["titulo"] }, diario: { campos: ["cabecera", "titulo", "bajada", "otras"], pide: ["titulo"], fotos: 1 },
-};
+});
 // Cada campo: letras como máximo, cómo se nombra si falta y, si va en varias líneas, cuántas
-const NOT_CAMPOS = { etiqueta: [34, "el tema"], titulo: [110, "el título"], bajada: [220, "el texto"], numero: [9, "el número"], frase: [200, "la frase"], autor: [40, "quién lo dijo"], cargo: [44, "el cargo"], hora: [14, "la hora"], lugar: [48, "el lugar"],
-  nombre: [44, "el nombre"], curso: [30, "el curso"], vence: [48, "hasta cuándo vale"], cabecera: [26, "el nombre del diario"], dia: [10, "el día"], nivel: [10, "el tipo de aviso"], filas: [420, "los datos", 7], otras: [260, "las otras noticias", 3] };
+const NOT_CAMPOS = tabla({ etiqueta: [34, "el tema"], titulo: [110, "el título"], bajada: [220, "el texto"], numero: [9, "el número"], frase: [200, "la frase"], autor: [40, "quién lo dijo"], cargo: [44, "el cargo"], hora: [14, "la hora"], lugar: [48, "el lugar"],
+  nombre: [44, "el nombre"], curso: [30, "el curso"], vence: [48, "hasta cuándo vale"], cabecera: [26, "el nombre del diario"], dia: [10, "el día"], nivel: [10, "el tipo de aviso"], filas: [420, "los datos", 7], otras: [260, "las otras noticias", 3] });
 const NOT_TEXTO = 3000, NOT_PAGINA = 12, NOT_SIN_PUBLICAR = 40, NOT_FOTO_MAX = 4 * 1024 * 1024, NOT_SUBIDAS = 80, NOT_EN_APP = 30, NOT_POR_HOJA = 18, FOTO_DURA = 6 * 3600e3;
 // La página pública muestra las noticias de los últimos dos años: las fotos de estudiantes no se quedan ahí para siempre
 const NOT_EN_WEB = 730 * 864e5;
@@ -1913,7 +2026,7 @@ function lineasNoticia(dis, x) {
   return l.filter(Boolean);
 }
 function limpiarNoticia(d, cursosHay) {
-  const diseno = String(d.diseno || ""), dis = Object.prototype.hasOwnProperty.call(NOT_DISENOS, diseno) ? NOT_DISENOS[diseno] : null, x = d.datos && typeof d.datos === "object" ? d.datos : {}, datos = {};
+  const diseno = String(d.diseno || ""), dis = NOT_DISENOS[diseno] || null, x = d.datos && typeof d.datos === "object" ? d.datos : {}, datos = {};
   if (!dis) return { error: "Elige un diseño.", estado: 400 };
   for (const k of dis.campos) {
     const [n, , lineas] = NOT_CAMPOS[k];
@@ -2273,7 +2386,8 @@ async function imagenColegio(db, ruta, d, yo) {
    registro_admin. Los estudiantes se cargan con su RUT, que nunca vuelve al navegador de los profesores. */
 const MAX_IMPORTAR = 3000;
 const registrar = (db, correo, accion, detalle) => db.prepare("INSERT INTO registro_admin (correo, accion, detalle, t) VALUES (?, ?, ?, ?)").bind(correo, accion, String(detalle || "").slice(0, 300), Date.now()).run().catch(() => null);
-const limpiarNombre = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, 120);
+// (ningún nombre parte con = + - @: en las listas que se abren con Excel sería una fórmula)
+const limpiarNombre = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").replace(/^[=+\-@\s]+/, "").trim().slice(0, 120);
 const limpiarCurso = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, 60);
 const cursosLimpios = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(/[;,\n]+/)).map(limpiarCurso).filter(Boolean))].slice(0, 200);
 // «7º básico A», «7° Básico  A» o «Matematica»: el mismo curso o asignatura escrito de otra forma. Se usa el nombre que ya tiene
@@ -2295,13 +2409,18 @@ function mismoNombre(lista, masNombres = []) {
 }
 // Con los cursos del colegio (los de su lista y los de los estudiantes) y, si no están ahí, los que ya tienen los profesores
 const mismoCurso = async (db) => mismoNombre(await cursosIntranet(db), (await db.prepare("SELECT cursos FROM profesores").all()).results.flatMap((p) => JSON.parse(p.cursos || "[]")));
-async function adminColegio(db, env, req, url) {
-  const d = await req.json().catch(() => ({}));
+async function adminColegio(db, env, req, url, d) {
   const q = await quienCurso(db, d.sesion);
   if (!q) return { error: "La sesión venció. Vuelve a entrar.", estado: 401, salir: true };
   if (!q.profe.admin) return { error: "Tu cuenta no tiene permiso de administración del colegio.", estado: 403 };
   const yo = q.profe.correo, ruta = url.pathname, anio = await anioLista(db);
-  if (q.sesionDatos && q.sesionDatos.pin && ruta !== "/colegio/datos") { /* con PIN también puede administrar */ }
+  /* Aquí se ven los RUT y se descarga todo: además de la sesión, la contraseña (o un código del correo) en las últimas 12 horas. Un
+     computador que quedó abierto, o el PIN de 4 números, no bastan. */
+  if (ruta === "/colegio/confirmar") {
+    const r = await revisarClave(db, conexionDe(req), yo, String(d.clave || "").slice(0, 100)), s = q.sesionDatos;
+    return r.p ? { ok: true, sesion: await sesionProfe(db, yo, r.p.version, { k: Date.now(), ...(s.corta ? { corta: 1 } : {}) }) } : { error: r.estado === 401 && !/crea|espera/.test(r.error) ? "Esa no es tu contraseña." : r.error, estado: r.estado };
+  }
+  if (faltaConfirmar(q)) return PIDE_CLAVE;
   if (ruta === "/colegio/datos") {
     const col = await cargarColegio(db, env, true), aj = await cargarAjustes(db, true);
     const est = (await db.prepare("SELECT curso, COUNT(*) AS n FROM estudiantes GROUP BY curso").all()).results;
@@ -2312,7 +2431,7 @@ async function adminColegio(db, env, req, url) {
     return { anio, yo, version: VERSION, colegio: col, ajustes: { pesoProceso: aj.pesoProceso, segundoSemestre: aj.segundoSemestre }, faltas: await leerFaltas(db), faltasPropias: Array.isArray(await leerEstado(db, "faltas")),
       modulos: MODULOS, modulosApp: MODULOS_APP, planApp: conApp(env), asignaturasBase: ASIGNATURAS_BASE, correoListo: !!(env.CORREO_URL && env.CORREO_CLAVE),
       iconos: !!(await leerEstado(db, "iconos")), driveListo: !!(await confDrive(db, env)), driveError: !!(await leerEstado(db, "drive_error")), ...(col.modulos.noticias ? { conImagen: (await db.prepare("SELECT COUNT(*) AS n FROM autorizacion_imagen a JOIN estudiantes e ON e.rut = a.rut").first()).n } : {}),
-      cursos: cat.map((c) => ({ curso: c.curso, estudiantes: (est.find((e) => e.curso === c.curso) || {}).n || 0, asignaturas: c.asignaturas.map((a) => a.nombre), jefe: jefes.has(c.curso) ? jefes.get(c.curso).correo : "" })),
+      cursos: cat.map((c) => ({ curso: c.curso, estudiantes: (est.find((e) => e.curso === c.curso) || {}).n || 0, asignaturas: c.asignaturas.map((a) => a.nombre), jefe: jefes.has(c.curso) ? jefes.get(c.curso).correo : "", ...(jefes.has(c.curso) && jefes.get(c.curso).solo && jefes.get(c.curso).correo !== yo ? { jefeSolo: true } : {}) })),
       profesores: profes,
       respaldo: await estadoCopias(db) };
   }
@@ -2350,7 +2469,7 @@ async function adminColegio(db, env, req, url) {
   // imagen (opcional): true o false, si la familia autorizó usar su imagen. Sin nada, se deja como estaba.
   // «reemplazar»: en los cursos que vienen, sale de la lista quien no viene (sus notas y anotaciones se conservan).
   if (ruta === "/colegio/estudiantes/importar") {
-    const filas = Array.isArray(d.filas) ? d.filas.slice(0, MAX_IMPORTAR + 1) : [];
+    const filas = Array.isArray(d.filas) ? d.filas.slice(0, MAX_IMPORTAR + 1).map((x) => x || {}) : [];
     if (!filas.length) return { error: "El archivo no trae estudiantes.", estado: 400 };
     if (filas.length > MAX_IMPORTAR) return { error: `Son más de ${MAX_IMPORTAR} filas: súbelas por partes.`, estado: 400 };
     const malas = [], buenas = new Map(), mismo = await mismoCurso(db);
@@ -2390,7 +2509,7 @@ async function adminColegio(db, env, req, url) {
   }
   // Profesores: { profesores: [{ correo, nombre, cursos, asignaturas: { curso: [..] }, admin }] }
   if (ruta === "/colegio/profesores/importar" || ruta === "/colegio/profesores/guardar") {
-    const lista = ruta.endsWith("/guardar") ? [d.profesor || {}] : (Array.isArray(d.profesores) ? d.profesores : []);
+    const lista = ruta.endsWith("/guardar") ? [d.profesor || {}] : (Array.isArray(d.profesores) ? d.profesores.map((x) => x || {}) : []);
     if (!lista.length) return { error: "No vienen profesores.", estado: 400 };
     if (lista.length > 600) return { error: "Son más de 600 profesores: súbelos por partes.", estado: 400 };
     const malas = [], buenas = [], mismo = await mismoCurso(db), misma = mismoNombre([...new Set((await catalogoPruebas(db)).flatMap((c) => c.asignaturas.map((a) => a.nombre)))]);
@@ -2403,8 +2522,8 @@ async function adminColegio(db, env, req, url) {
     if (ruta.endsWith("/guardar") && malas.length) return { error: malas[0].motivo, estado: 400 };
     if (!d.guardar && ruta.endsWith("/importar")) return { revisar: true, buenas: buenas.length, malas, iguales: [...mismo.otros(), ...misma.otros()] };
     // No se puede quitar la administración a uno mismo (para no quedar sin nadie)
-    const ops = buenas.map((p) => db.prepare("INSERT INTO profesores (correo, nombre, cursos, asignaturas, version, admin, directivo) VALUES (?1, ?2, ?3, ?4, 1, COALESCE(?5, 0), COALESCE(?6, 0)) ON CONFLICT(correo) DO UPDATE SET nombre = COALESCE(NULLIF(?2, ''), nombre), cursos = ?3, asignaturas = ?4, admin = COALESCE(?5, admin), directivo = COALESCE(?6, directivo)")
-      .bind(p.correo, p.nombre, JSON.stringify(p.cursos), JSON.stringify(p.asignaturas), p.correo === yo ? 1 : p.admin, p.directivo));
+    const ops = buenas.map((p) => db.prepare("INSERT INTO profesores (correo, nombre, cursos, asignaturas, version, admin, directivo) VALUES (?1, ?2, ?3, ?4, ?7, COALESCE(?5, 0), COALESCE(?6, 0)) ON CONFLICT(correo) DO UPDATE SET nombre = COALESCE(NULLIF(?2, ''), nombre), cursos = ?3, asignaturas = ?4, admin = COALESCE(?5, admin), directivo = COALESCE(?6, directivo)")
+      .bind(p.correo, p.nombre, JSON.stringify(p.cursos), JSON.stringify(p.asignaturas), p.correo === yo ? 1 : p.admin, p.directivo, versionNueva()));
     for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
     await registrar(db, yo, "profesores", buenas.map((p) => p.correo).join(", "));
     return { ok: true, guardados: buenas.length, malas };
@@ -2503,43 +2622,36 @@ async function adminColegio(db, env, req, url) {
 const DURACION_FAMILIA = 400 * 864e5;
 // Sin letras ni números que se confunden (0 y O, 1 e I)
 const LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const ROLES_APP = { apo: "Apoderado/a", est: "Estudiante" };
-const NIVELES_AVISO = { info: "Aviso", importante: "Importante", urgente: "Urgente" };
+const ROLES_APP = tabla({ apo: "Apoderado/a", est: "Estudiante" });
+const NIVELES_AVISO = tabla({ info: "Aviso", importante: "Importante", urgente: "Urgente" });
 const nuevoCodigoApp = () => [...crypto.getRandomValues(new Uint8Array(8))].map((x) => LETRAS_CODIGO[x & 31]).join("");
 const codigoBonito = (c) => (c ? c.slice(0, 4) + "-" + c.slice(4) : "");
 const limpiarCodigoApp = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
 const primerNombre = (n) => { const x = String(n || ""), c = x.split(","); return nombreBonito((c.length === 2 ? c[1] : x).trim().split(/\s+/)[0] || ""); };
 const notasFamilia = async (db) => { const mo = (await cargarColegio(db)).modulos; return !!(mo.app && mo.appNotas && mo.notas); };
-async function huellaCodigoApp(db, rut, rol, codigo) {
-  return hexDe(await crypto.subtle.sign("HMAC", await llaveCurso(db, "codigo-app"), texto(`${rut}|${rol}|${codigo}`)));
+async function huellaCodigoApp(db, rut, rol, codigo, sinSecreto) {
+  return hexDe(await crypto.subtle.sign("HMAC", await llaveCurso(db, "codigo-app", sinSecreto), texto(`${rut}|${rol}|${codigo}`)));
 }
-async function llaveCifrado(db) {
+// (los que se crearon antes de poner el secreto siguen sirviendo)
+const esCodigoApp = async (db, f, codigo) => (await mismaClave(await huellaCodigoApp(db, f.rut, f.rol, codigo), f.hash)) || (!!ENV.LLAVE_SECRETA && (await mismaClave(await huellaCodigoApp(db, f.rut, f.rol, codigo, true), f.hash)));
+async function llaveCifrado(db, sinSecreto) {
   await llaveCurso(db);
-  const k = await leerEstado(db, "llave_curso");
-  return crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", texto("cifrar-codigos|" + k)), "AES-GCM", false, ["encrypt", "decrypt"]);
+  const k = await leerEstado(db, "llave_curso"), s = ENV.LLAVE_SECRETA && !sinSecreto ? `|${ENV.LLAVE_SECRETA}` : "";
+  return crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", texto("cifrar-codigos|" + k + s)), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 async function cifrarTexto(db, s, llave) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return b64url(iv) + "." + b64url(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, llave || (await llaveCifrado(db)), texto(s)));
 }
 async function descifrarTexto(db, s, llave) {
-  try { const [a, b] = String(s || "").split("."); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64url(a) }, llave || (await llaveCifrado(db)), deB64url(b))); }
-  catch (e) { return ""; }
+  const [a, b] = String(s || "").split(".");
+  if (!a || !b) return "";
+  const con = async (k) => new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64url(a) }, k, deB64url(b)));
+  try { return await con(llave || (await llaveCifrado(db))); }
+  catch (e) { return ENV.LLAVE_SECRETA ? con(await llaveCifrado(db, true)).catch(() => "") : ""; }
 }
 // Quiénes tienen código: el apoderado siempre; el estudiante si el colegio lo permite
 const rolesApp = (mo) => (mo.appEstudiantes ? ["apo", "est"] : ["apo"]);
-// Límite de intentos con una llave (por conexión, por estudiante…): con «tope» fallos se bloquea por «minutos» (y el doble cada
-// vez). Devuelve los minutos que hay que esperar (0 si todavía no). Las llaves terminan en el día: se borran solas al otro.
-async function bloqueado(db, llave) {
-  const r = await db.prepare("SELECT hasta FROM intentos WHERE ip = ?").bind(llave).first();
-  return r && r.hasta > Date.now() ? Math.ceil((r.hasta - Date.now()) / 60000) : 0;
-}
-async function anotarFallo(db, llave, tope, minutos) {
-  const ahora = Date.now(), r = await db.prepare("SELECT fallos FROM intentos WHERE ip = ?").bind(llave).first();
-  const fallos = (r ? r.fallos : 0) + 1, hasta = fallos >= tope ? ahora + Math.min(minutos * 60000 * 2 ** (fallos - tope), 864e5) : 0;
-  await db.prepare("INSERT INTO intentos (ip, fallos, hasta) VALUES (?1, ?2, ?3) ON CONFLICT(ip) DO UPDATE SET fallos = ?2, hasta = ?3").bind(llave, fallos, hasta).run();
-  return hasta ? Math.ceil((hasta - ahora) / 60000) : 0;
-}
 
 /* ---------- Códigos de acceso (administración) ---------- */
 async function accesosDe(db, ruts) {
@@ -2555,7 +2667,7 @@ async function codigosCurso(db, curso, yo) {
   for (const e of est) for (const rol of roles) {
     if (de.has(e.rut + "|" + rol)) continue;
     const c = nuevoCodigoApp();
-    ops.push(db.prepare("INSERT OR IGNORE INTO accesos_app (rut, rol, hash, cifrado, version, creado) VALUES (?, ?, ?, ?, 1, ?)").bind(e.rut, rol, await huellaCodigoApp(db, e.rut, rol, c), await cifrarTexto(db, c, llave), t));
+    ops.push(db.prepare("INSERT OR IGNORE INTO accesos_app (rut, rol, hash, cifrado, version, creado) VALUES (?, ?, ?, ?, ?, ?)").bind(e.rut, rol, await huellaCodigoApp(db, e.rut, rol, c), await cifrarTexto(db, c, llave), versionNueva(), t));
   }
   for (let i = 0; i < ops.length; i += 90) await db.batch(ops.slice(i, i + 90));
   if (ops.length) { await registrar(db, yo, "códigos app", `${curso}: ${ops.length} nuevos`); de = await accesosDe(db, ruts); }
@@ -2570,8 +2682,8 @@ async function codigosCurso(db, curso, yo) {
 async function cambiarCodigoApp(db, rut, rol) {
   const c = nuevoCodigoApp(), t = Date.now();
   await db.batch([
-    db.prepare("INSERT INTO accesos_app (rut, rol, hash, cifrado, version, creado) VALUES (?1, ?2, ?3, ?4, 1, ?5) ON CONFLICT(rut, rol) DO UPDATE SET hash = ?3, cifrado = ?4, version = version + 1, creado = ?5, ultimo = NULL")
-      .bind(rut, rol, await huellaCodigoApp(db, rut, rol, c), await cifrarTexto(db, c), t),
+    db.prepare("INSERT INTO accesos_app (rut, rol, hash, cifrado, version, creado) VALUES (?1, ?2, ?3, ?4, ?6, ?5) ON CONFLICT(rut, rol) DO UPDATE SET hash = ?3, cifrado = ?4, version = version + 1, creado = ?5, ultimo = NULL")
+      .bind(rut, rol, await huellaCodigoApp(db, rut, rol, c), await cifrarTexto(db, c), t, versionNueva()),
     // Los celulares que entraron con el código anterior dejan de recibir avisos de este estudiante
     db.prepare("DELETE FROM subs_est WHERE rut = ? AND rol = ?").bind(rut, rol),
   ]);
@@ -2590,16 +2702,19 @@ async function estadoAppColegio(db) {
 }
 
 /* ---------- Familias y estudiantes: entrar y ver ---------- */
+// (la sesión queda guardada en el celular: el RUT va cifrado, no a la vista)
 async function sesionFamilia(db, rut, rol, v) {
-  const p = b64url(texto(JSON.stringify({ r: "f", rut, rol, v, i: Date.now(), e: Date.now() + DURACION_FAMILIA })));
+  const p = b64url(texto(JSON.stringify({ r: "f", q: await cifrarTexto(db, `${rut}|${rol}`), v, i: Date.now(), e: Date.now() + DURACION_FAMILIA })));
   return p + "." + b64url(await crypto.subtle.sign("HMAC", await llaveCurso(db, "familia"), texto(p)));
 }
 // Quién es: { rut, rol, est }. null si venció, si cambiaron su código o si ya no está en la lista.
 async function quienFamilia(db, sesion) {
-  const m = /^([A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{20,})$/.exec(String(sesion || ""));
+  const m = typeof sesion === "string" && /^([A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{20,})$/.exec(sesion);
   if (!m || !(await crypto.subtle.verify("HMAC", await llaveCurso(db, "familia"), deB64url(m[2]), texto(m[1])))) return null;
   let d; try { d = JSON.parse(new TextDecoder().decode(deB64url(m[1]))); } catch (e) { return null; }
   if (!d || d.r !== "f" || !(d.e > Date.now())) return null;
+  [d.rut, d.rol] = (await descifrarTexto(db, d.q)).split("|");
+  if (!d.rut || !ROLES_APP[d.rol]) return null;
   const a = await db.prepare("SELECT version FROM accesos_app WHERE rut = ? AND rol = ?").bind(d.rut, d.rol).first();
   if (!a || a.version !== d.v) return null;
   const e = await db.prepare("SELECT rut, nombre, curso, correo FROM estudiantes WHERE rut = ?").bind(d.rut).first();
@@ -2612,26 +2727,23 @@ const MALO_FAMILIA = { error: "El RUT o el código no coinciden. Revisa los dos:
 async function entrarFamilia(db, ip, d) {
   const mo = (await cargarColegio(db)).modulos;
   if (!mo.app) return { error: "La app aún no está activa en tu colegio.", estado: 403, apagada: true };
-  const dia = hoyChile(), kIp = `app|${ip}|${dia}`;
-  const espera = await bloqueado(db, kIp);
-  if (espera) return { error: `Demasiados intentos. Espera ${espera} minutos e inténtalo de nuevo.`, estado: 429 };
-  const busq = await sinBusquedas(db, ip);
-  if (busq) return { error: busq, estado: 429 };
-  const ruts = rutsPosibles(d.rut), codigo = limpiarCodigoApp(d.codigo);
+  const ruts = rutsPosibles(d.rut), codigo = limpiarCodigoApp(d.codigo), dia = hoyChile();
   if (!ruts.length) return { error: "Revisa el RUT del estudiante (con o sin puntos y guion).", estado: 400 };
   if (codigo.length !== 8) return { error: "El código tiene 8 letras y números (por ejemplo ABCD-EF23). Está en la hoja que entregó el colegio.", estado: 400 };
-  const e = await db.prepare(`SELECT rut, nombre, curso, correo FROM estudiantes WHERE rut IN (${ruts.map(() => "?").join(",")})`).bind(...ruts).first();
-  if (!e) { await noEncontrado(db, ip); await anotarFallo(db, kIp, TOPE_APP_CONEXION, 15); return MALO_FAMILIA; }
-  // Además del límite por conexión, uno por estudiante: nadie prueba códigos de un RUT desde muchas conexiones
-  const kRut = `apprut|${e.rut}|${dia}`;
-  if (await bloqueado(db, kRut)) return { error: "Hubo muchos intentos con el RUT de este estudiante. Por seguridad, espera una hora o pide ayuda al colegio.", estado: 429 };
+  /* Topes: por conexión, por estudiante desde una conexión, y por estudiante desde todas (alto: alguien de afuera no puede dejar
+     sin entrar a la familia). Exista o no el RUT se hace y se responde lo mismo: nadie averigua por aquí quién estudia en el colegio. */
+  const llaves = [[`app|${ip}|${dia}`, TOPE_APP_CONEXION, 15], ...[...(await idsIntranet(db, ruts)).values()].flatMap((r) => [[`apprut|${ip}|${r}|${dia}`, 8, 60], [`apprut|${r}|${dia}`, 60, 60]])];
+  const i = await tomarIntento(db, llaves);
+  if (i.cerrado) return { error: `Hubo muchos intentos. Por seguridad, espera ${minutosTxt(i.minutos)} e inténtalo de nuevo, o pide ayuda al colegio.`, estado: 429 };
+  const filas = (await db.prepare(`SELECT e.rut, e.nombre, e.curso, e.correo, a.rol, a.hash, a.version FROM estudiantes e JOIN accesos_app a ON a.rut = e.rut WHERE e.rut IN (${ruts.map(() => "?").join(",")})`).bind(...ruts).all()).results;
   let ok = null;
-  for (const f of (await db.prepare("SELECT rol, hash, version FROM accesos_app WHERE rut = ?").bind(e.rut).all()).results)
-    if (await mismaClave(await huellaCodigoApp(db, e.rut, f.rol, codigo), f.hash)) ok = f;
-  if (!ok) { await anotarFallo(db, kIp, TOPE_APP_CONEXION, 15); await anotarFallo(db, kRut, 8, 60); return MALO_FAMILIA; }
+  for (const f of filas.length ? filas : [{ rut: ruts[0], rol: "apo", hash: "no-existe" }, { rut: ruts[0], rol: "est", hash: "no-existe" }])
+    if (await esCodigoApp(db, f, codigo)) ok = f;
+  if (!ok) return MALO_FAMILIA;
+  await soltarIntentos(db, llaves);
   if (ok.rol === "est" && !mo.appEstudiantes) return { error: "Por ahora la app es solo para apoderados: usa el código del apoderado.", estado: 403 };
-  await db.batch([db.prepare("DELETE FROM intentos WHERE ip = ?").bind(kIp), db.prepare("UPDATE accesos_app SET ultimo = ? WHERE rut = ? AND rol = ?").bind(Date.now(), e.rut, ok.rol)]);
-  return { sesion: await sesionFamilia(db, e.rut, ok.rol, ok.version), ...resumenEstudiante(e, ok.rol) };
+  await db.prepare("UPDATE accesos_app SET ultimo = ? WHERE rut = ? AND rol = ?").bind(Date.now(), ok.rut, ok.rol).run();
+  return { sesion: await sesionFamilia(db, ok.rut, ok.rol, ok.version), ...resumenEstudiante(ok, ok.rol) };
 }
 async function avisosDeCurso(db, curso) {
   const filas = (await db.prepare(`SELECT id, titulo, texto, nivel, firma, autor_nombre, hasta, t FROM avisos WHERE t > ?1 AND (COALESCE(hasta, '') = '' OR hasta >= ?2)
@@ -2675,10 +2787,21 @@ async function datosFamilia(db, f) {
   out.avisos = await avisosDeCurso(db, e.curso);
   return out;
 }
+/* Adónde se mandan las notificaciones: solo a los servicios de los navegadores (Google, Mozilla, Apple y Microsoft). Si se aceptara
+   cualquier dirección, el servidor del colegio serviría para llamar a donde quisiera un extraño. */
+const PUSH_SERVICIOS = /^(fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)$/;
+const EQUIPOS_POR_ESTUDIANTE = 10;
+function direccionPush(v) {
+  let u; try { u = new URL(typeof v === "string" && v.length <= 1000 ? v : ""); } catch (e) { return ""; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port || u.pathname.length < 2) return "";
+  if (PUSH_SERVICIOS.test(u.hostname) || (ENV.PUSH_PRUEBAS && u.hostname === ENV.PUSH_PRUEBAS)) return u.href;
+  console.log("push: servicio desconocido", u.hostname);
+  return "";
+}
 // Un celular que activa las notificaciones queda ligado a los estudiantes que tiene en la app
 async function suscribirFamilia(db, url, d) {
-  const ep = String(d.endpoint || "");
-  if (!/^https:\/\/\S{10,900}$/.test(ep)) return { error: "Este celular no entregó una dirección para las notificaciones.", estado: 400 };
+  const ep = direccionPush(d.endpoint);
+  if (!ep) return { error: "Este celular no entregó una dirección para las notificaciones.", estado: 400 };
   if (d.quitar) {
     await db.batch([db.prepare("DELETE FROM subs_est WHERE endpoint = ?").bind(ep), db.prepare("DELETE FROM subs WHERE endpoint = ?").bind(ep), db.prepare("DELETE FROM notif WHERE endpoint = ?").bind(ep)]);
     return { ok: true };
@@ -2694,6 +2817,9 @@ async function suscribirFamilia(db, url, d) {
     db.prepare("INSERT INTO subs (endpoint, t) VALUES (?1, ?2) ON CONFLICT(endpoint) DO UPDATE SET t = ?2").bind(ep, t),
     db.prepare("DELETE FROM subs_est WHERE endpoint = ?").bind(ep),
     ...vistos.map((f) => db.prepare("INSERT OR REPLACE INTO subs_est (endpoint, rut, rol, t) VALUES (?, ?, ?, ?)").bind(ep, f.rut, f.rol, t)),
+    // Cada persona, hasta 10 equipos con avisos por estudiante: quedan los más nuevos
+    ...vistos.map((f) => db.prepare(`DELETE FROM subs_est WHERE rut = ?1 AND rol = ?2 AND endpoint NOT IN (SELECT endpoint FROM subs_est WHERE rut = ?1 AND rol = ?2 ORDER BY t DESC, endpoint = ?3 DESC LIMIT ${EQUIPOS_POR_ESTUDIANTE})`).bind(f.rut, f.rol, ep)),
+    db.prepare("DELETE FROM subs WHERE endpoint NOT IN (SELECT endpoint FROM subs_est)"),
   ]);
   // La dirección del colegio va en la firma de cada notificación (la piden Google y Apple)
   if ((await leerEstado(db, "sitio")) !== url.origin) await guardarEstado(db, "sitio", url.origin);
@@ -2703,14 +2829,12 @@ async function probarPush(db, d) {
   const ep = String(d.endpoint || "").slice(0, 1000);
   if (!ep || !(await db.prepare("SELECT 1 FROM subs WHERE endpoint = ?").bind(ep).first())) return { error: "Este celular aún no tiene las notificaciones activadas.", estado: 404 };
   const k = `prueba|${await huellaCorta(ep)}|${hoyChile()}`;
-  if (await bloqueado(db, k)) return { error: "Ya probaste varias veces. Espera un rato e inténtalo de nuevo.", estado: 429 };
-  await anotarFallo(db, k, 6, 60);
+  if ((await tomarIntento(db, [[k, 6, 60]])).cerrado) return { error: "Ya probaste varias veces. Espera un rato e inténtalo de nuevo.", estado: 429 };
   await encolarMensajes(db, [[ep, "Prueba recibida ✓", "Las notificaciones del colegio funcionan en este celular."]], "/app/");
   return { ok: true, enviadas: await vaciarCola(db, 1, ep) };
 }
-async function rutaFamilia(db, env, req, url) {
-  const d = await req.json().catch(() => ({}));
-  const ip = req.headers.get("CF-Connecting-IP") || "?", ruta = url.pathname;
+async function rutaFamilia(db, env, req, url, d) {
+  const ip = conexionDe(req), ruta = url.pathname;
   if (ruta === "/familia/entrar") return entrarFamilia(db, ip, d);
   const mo = (await cargarColegio(db)).modulos;
   if (!mo.app) return { error: "La app aún no está activa en tu colegio.", estado: 403, apagada: true };
@@ -2818,13 +2942,13 @@ async function listaAvisos(db, p, directivo, mias) {
     .map((a) => ({ id: a.id, titulo: a.titulo, texto: a.texto || "", nivel: a.nivel, cursos: JSON.parse(a.cursos || "[]"), firma: a.firma || "", hasta: a.hasta || "", notificar: !!a.notificar,
       celulares: a.celulares || 0, autor: nombreBonito(a.autor_nombre || a.autor), t: a.t, puede: directivo || a.autor === p.correo })) };
 }
-async function rutaDireccion(db, req, url) {
-  const d = await req.json().catch(() => ({}));
+async function rutaDireccion(db, url, d) {
   const q = await quienCurso(db, d.sesion);
   if (!q) return { error: "La sesión venció. Vuelve a entrar.", estado: 401, salir: true };
   const p = q.profe, ruta = url.pathname, mo = (await cargarColegio(db)).modulos, anio = await anioLista(db);
   const directivo = !!(p.admin || p.directivo);
-  const jefes = await jefesDe(db, anio), mias = [...jefes].filter(([, j]) => j.correo === p.correo).map(([c]) => c);
+  // (los avisos llegan a los celulares de las familias: quien se marcó a sí mismo como jefe los publica recién cuando la administración lo confirma)
+  const jefes = await jefesDe(db, anio), suyas = [...jefes].filter(([, j]) => j.correo === p.correo), mias = suyas.filter(([, j]) => !j.solo).map(([c]) => c);
   const todos = await cursosIntranet(db);
   if (ruta === "/direccion/inicio") return { nombre: nombreBonito(p.nombre || ""), directivo, admin: !!p.admin, jefaturas: mias, cursos: directivo ? todos : mias, niveles: NIVELES_AVISO,
     ver: { resumen: directivo && !!mo.direccion && !!mo.notas, avisos: !!mo.app && (directivo || mias.length > 0), app: !!mo.app } };
@@ -2834,7 +2958,7 @@ async function rutaDireccion(db, req, url) {
     return ruta === "/direccion/resumen" ? resumenDireccion(db, anio, todos, d) : cursoDireccion(db, anio, todos, d);
   }
   if (!mo.app) return { error: "La app para familias no está activa: los avisos no le llegarían a nadie.", estado: 403, apagada: true };
-  if (!directivo && !mias.length) return { error: "Los avisos los publican los directivos y los profesores jefe (a su curso).", estado: 403 };
+  if (!directivo && !mias.length) return { error: suyas.length ? `Para publicar avisos falta que la administración del colegio confirme que eres profesor/a jefe de ${suyas[0][0]}.` : "Los avisos los publican los directivos y los profesores jefe (a su curso).", estado: 403 };
   if (ruta === "/direccion/avisos") return listaAvisos(db, p, directivo, mias);
   if (q.soporte) return { error: "Mirando como otra persona no se cambia nada.", estado: 403 };
   const x = d.aviso || {}, previa = x.id || d.id ? await db.prepare("SELECT * FROM avisos WHERE id = ?").bind(+(x.id || d.id) || 0).first() : null;
@@ -3061,9 +3185,10 @@ async function iconoApp(db, env, req, tam) {
 
 /* ---------- Lo que la intranet necesita saber del colegio al abrir (público, sin datos personales) ---------- */
 async function configPublica(db, env) {
-  const c = await cargarColegio(db, env), cat = await catalogoPruebas(db);
+  // (es pública: no dice cómo entran los profesores)
+  const c = await cargarColegio(db, env), cat = await catalogoPruebas(db), { dosPasos, ...modulos } = c.modulos;
   return { producto: PRODUCTO, nombre: c.nombre, corto: c.corto || c.nombre, color: c.color, logo: c.logo ? "/logo?v=" + (await huellaCorta(c.logo)) : "", encargado: c.encargado, reglamento: c.reglamento,
-    modulos: c.modulos, cursos: cat.map((x) => ({ nombre: x.curso, asignaturas: x.asignaturas.map((a) => a.nombre) })) };
+    modulos, cursos: cat.map((x) => ({ nombre: x.curso, asignaturas: x.asignaturas.map((a) => a.nombre) })) };
 }
 async function huellaCorta(s) { return hexDe(await crypto.subtle.digest("SHA-256", texto(s))).slice(0, 10); }
 
@@ -3096,8 +3221,9 @@ async function tareas(db, cuando) {
   }
 }
 
-const RUTAS_SUSPENDIDO = ["/curso/codigo", "/curso/verificar", "/curso/entrar", "/curso/clave", "/curso/pin/entrar", "/curso/yo", "/colegio/datos", "/colegio/respaldo", "/colegio/registro"];
-const CABECERAS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" };
+const RUTAS_SUSPENDIDO = ["/curso/codigo", "/curso/verificar", "/curso/entrar", "/curso/clave", "/curso/pin/entrar", "/curso/yo", "/colegio/confirmar", "/colegio/datos", "/colegio/respaldo", "/colegio/registro"];
+// Las mismas de publico/_headers (ese archivo vale solo para los archivos fijos, no para lo que responde el servidor)
+const CABECERAS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY", "Strict-Transport-Security": "max-age=31536000" };
 export default {
   async fetch(req, env, ctx) {
     ENV = env;
@@ -3121,7 +3247,7 @@ export default {
       await cargarAjustes(db);
       if (url.pathname === "/estado") {
         const mo = (await cargarColegio(db, env)).modulos;
-        return respuesta({ ok: true, version: VERSION, suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()),
+        return respuesta({ ok: true, version: VERSION, llave: await estadoLlave(db), suspendido: env.SUSPENDIDO === "1", correo: !!(env.CORREO_URL && env.CORREO_CLAVE), admin: !!(await db.prepare("SELECT 1 FROM profesores WHERE admin = 1 LIMIT 1").first()),
           app: !!mo.app, plan: conApp(env) ? "completo" : "intranet", materiales: !!mo.materiales, noticias: !!mo.noticias, drive: (await confDrive(db, env)) ? ((await leerEstado(db, "drive_error")) ? "error" : true) : false, copias: await estadoCopias(db) }, origen);
       }
       if (url.pathname === "/app/manifest.webmanifest") return new Response(JSON.stringify(await manifiestoApp(db, env)), { headers: { ...CABECERAS, "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-cache" } });
@@ -3142,22 +3268,27 @@ export default {
         return respuesta({ error: url.pathname.startsWith("/familia/") || url.pathname.startsWith("/push/") ? "La app del colegio no está disponible por ahora." : "La intranet de tu colegio está suspendida. La administración del colegio puede descargar el respaldo de sus datos en «Administración del colegio» › «Respaldo».", suspendida: true }, origen, 503);
       let r;
       HAY_ENVIOS = false;
+      // Lo que viene en la llamada, con tope de tamaño (los archivos van aparte: pasan derecho a Drive)
+      const archivoSube = url.pathname === "/curso/materiales/subir" || url.pathname === "/curso/noticias/subir";
+      const d = archivoSube ? null : await leerJson(req, url.pathname.startsWith("/colegio/") ? 12e6 : 3e6);
+      if (!archivoSube && !d) return respuesta({ error: "Eso es demasiado grande. Envíalo por partes." }, origen, 413);
       if (url.pathname === "/curso/materiales/subir") r = await subirMaterial(db, env, req);
       else if (url.pathname === "/curso/noticias/subir") r = await subirFoto(db, env, req);
-      else if (url.pathname.startsWith("/curso/")) r = await rutaCurso(db, env, req, url);
-      else if (url.pathname.startsWith("/familia/")) r = await rutaFamilia(db, env, req, url);
-      else if (url.pathname.startsWith("/direccion/")) r = await rutaDireccion(db, req, url);
-      else if (url.pathname === "/push/mensajes") r = await mensajesPush(db, await req.json().catch(() => ({})));
-      else if (url.pathname.startsWith("/colegio/")) r = await adminColegio(db, env, req, url);
-      else if (url.pathname === "/panel/materiales" || url.pathname.startsWith("/panel/materiales/")) r = await panelMateriales(db, env, req, url);
+      else if (url.pathname.startsWith("/curso/")) r = await rutaCurso(db, env, req, url, d);
+      else if (url.pathname.startsWith("/familia/")) r = await rutaFamilia(db, env, req, url, d);
+      else if (url.pathname.startsWith("/direccion/")) r = await rutaDireccion(db, url, d);
+      else if (url.pathname === "/push/mensajes") r = await mensajesPush(db, d);
+      else if (url.pathname.startsWith("/colegio/")) r = await adminColegio(db, env, req, url, d);
+      else if (url.pathname === "/panel/materiales" || url.pathname.startsWith("/panel/materiales/")) r = await panelMateriales(db, env, url, d);
       else if (url.pathname === "/panel/evaluaciones" || url.pathname.startsWith("/panel/evaluaciones/")) {
         // «Notas de todos los cursos»: la sesión de una cuenta con «Administración»
         const m = /^Sesion\s+(.+)$/.exec(req.headers.get("Authorization") || "");
         const q = m ? await quienCurso(db, m[1]) : null;
         if (!q) r = { error: "La sesión venció. Vuelve a entrar a la intranet.", estado: 401, salir: true };
         else if (!q.profe.admin) r = { error: "Solo para cuentas con «Administración».", estado: 403 };
+        else if (faltaConfirmar(q)) r = PIDE_CLAVE;
         else if (!(await moduloActivo(db, "notas"))) r = { error: "Las notas no están activas en tu colegio.", estado: 403, apagada: true };
-        else r = await evaluacionesPanel(db, url.pathname, await req.json().catch(() => ({})));
+        else r = await evaluacionesPanel(db, url.pathname, d);
       } else r = { error: "No encontrado", estado: 404 };
       // Avisos recién dejados en la cola (un aviso del colegio, una fecha nueva, una falta grave): salen después de responder
       if (HAY_ENVIOS && ctx && ctx.waitUntil) { HAY_ENVIOS = false; ctx.waitUntil(vaciarCola(db, 100).catch(() => 0)); }

@@ -57,8 +57,11 @@ El Proveedor **no** usa los datos para publicidad, para hacer perfiles ni para e
 
 - **Una base de datos por colegio:** separada de las de otros clientes.
 - **Conexión cifrada (HTTPS)** siempre.
-- **Contraseñas protegidas:** se guardan con PBKDF2 y sal propia. Después de varios intentos fallidos hay bloqueo, y el PIN se borra tras 5 intentos fallidos.
-- **Sesiones:** firmadas y con vencimiento.
+- **Contraseñas protegidas:** se guarda solo una huella (PBKDF2 con 600.000 vueltas, sal propia y una llave que está fuera de la base de datos). Después de varios intentos fallidos hay que esperar, y el PIN se borra tras 5 intentos fallidos.
+- **Segundo paso:** las cuentas de administración y de directivos confirman con un código al correo en cada equipo nuevo. El Colegio puede exigirlo a todos los profesores.
+- **Sesiones:** firmadas y con vencimiento. Se cierran todas al cambiar la contraseña o al sacar la cuenta. En un computador compartido, también al cerrar la pestaña o a los 30 minutos sin uso. La administración pide la contraseña una vez al día.
+- **Pruebas:** antes de publicar cada versión se repiten ataques simulados con datos inventados (adivinar claves, ver datos de otros cursos o familias, código malicioso en textos y archivos).
+- **Sin inteligencia artificial sobre los datos:** los datos del Colegio no se envían a servicios de inteligencia artificial.
 - **Acceso por cuenta:** cada profesor ve solo sus cursos. El profesor jefe ve su curso. Solo la administración ve todo. Cada familia ve solo a su estudiante.
 - **Códigos de la App:** 8 letras y números al azar por estudiante. Hay límite de intentos por conexión y por estudiante, con bloqueo temporal. Al cambiar un código, el anterior deja de servir y los celulares que entraron con él dejan de recibir avisos.
 - **Banco de materiales:** los archivos se guardan en la cuenta de Google Drive del propio Colegio, con un permiso que solo alcanza a los archivos que creó el Servicio. En cada descarga el servidor revisa quién la pide, y los enlaces de descarga vencen a los 10 minutos.

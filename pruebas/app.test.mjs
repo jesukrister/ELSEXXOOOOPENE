@@ -229,9 +229,14 @@ prueba("el código de la estudiante sigue sirviendo", s === 200, s);
 
 console.log("Seguridad: muchos intentos");
 const carla = hoja.find((e) => e.nombre.includes("Carla"));
-for (let i = 0; i < 8; i++) await api("/familia/entrar", { rut: carla.rut, codigo: "WXYZ-2345" });
+for (let i = 0; i < 8; i++) await api("/familia/entrar", { rut: carla.rut, codigo: "WXYZ-2345" }, { ip: "203.0.113.7" });
+[s, j] = await api("/familia/entrar", { rut: carla.rut, codigo: carla.apo.codigo }, { ip: "203.0.113.7" });
+prueba("tras 8 códigos malos con un RUT, esa conexión no puede seguir probando", s === 429, j);
+[s, j] = await api("/familia/entrar", { rut: carla.rut, codigo: carla.apo.codigo }, { ip: "203.0.113.8" });
+prueba("pero la familia, desde otra conexión, entra igual (nadie la deja afuera a propósito)", s === 200 && !!j.sesion, j);
+for (let i = 0; i < 60; i++) await api("/familia/entrar", { rut: carla.rut, codigo: "WXYZ-2345" });
 [s, j] = await api("/familia/entrar", { rut: carla.rut, codigo: carla.apo.codigo });
-prueba("tras 8 códigos malos con un RUT (desde varias conexiones), ese RUT se bloquea", s === 429, j);
+prueba("y tras 60 códigos malos desde muchas conexiones, ese RUT se cierra por una hora", s === 429, j);
 
 console.log("Celulares que ya no existen");
 [s, j] = await api("/familia/push", { endpoint: "https://push.prueba/vencido-1", sesiones: [sBruno] });

@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { api, entrar, servir, sq, drives, rutDe, NOMBRES, APELLIDOS, prueba, resumen } from "./arnes.mjs";
+import { api, entrar, servir, sq, drives, rutDe, NOMBRES, APELLIDOS, prueba, resumen, pasarCodigo } from "./arnes.mjs";
 import { crearDrive, pdfDePrueba, zipDePrueba } from "./drive-falso.mjs";
 import { COLOR, CARPETA as CAPTURAS, revisor, recienEstrenado } from "./legible.mjs";
 
@@ -16,7 +16,7 @@ const C7 = "7° básico A", C8 = "8° básico A", LEN = "Lenguaje y Comunicació
 const uno = (sql, ...a) => sq.prepare(sql).get(...a);
 
 // ---------- Un colegio inventado ----------
-const adm = await entrar(DIR, "Direccion.2026");
+const adm = await entrar(DIR, "Rio.Verde.2026");
 await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: COLOR, logo: "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64"),
   cursos: ["5° básico A", "6° básico A", C7, C8, "1° medio A", "2° medio A"].map((nombre) => ({ nombre, asignaturas: [] })) } });
 await api("/colegio/estudiantes/importar", { sesion: adm, guardar: true, filas: NOMBRES.slice(0, 16).map((n, i) => { const [a1, a2] = APELLIDOS[i % 10].split(" "); return { rut: rutDe(25000000 + i), nombre: `${a1} ${a2}, ${n}`, curso: i < 10 ? C7 : C8 }; }) });
@@ -48,7 +48,7 @@ async function intranet(correo, opciones, clave = "Prueba.2026x") {
   const p = await pagina(correo.split("@")[0], opciones);
   await p.goto(origen + "/intranet/");
   await p.fill("#inCorreo", correo); await p.fill("#inClave", clave); await p.click("#inEntrar button[type=submit]");
-  await p.waitForSelector("#inMenu .in-menu__grupo", { state: "attached" });
+  await pasarCodigo(p);
   const despues = await p.$("text=Ahora no"); if (despues) await despues.click();
   return p;
 }
@@ -79,7 +79,7 @@ prueba("la intranet no muestra el banco en el menú", !(await carmen.$("#inMenu 
 prueba("la app no muestra «Materiales»", !(await hijo.$(".ap-tab[data-v=materiales]")));
 
 console.log("La administración lo enciende para los profesores y conecta el Google Drive");
-const admin = await intranet(DIR, {}, "Direccion.2026");
+const admin = await intranet(DIR, {}, "Rio.Verde.2026");
 await admin.goto(origen + "/admin/#materiales");
 await admin.waitForSelector("[data-a=mat-modulo]");
 prueba("los dos interruptores vienen apagados", (await admin.$$eval("[data-a=mat-modulo]", (l) => l.map((x) => x.checked).join())) === "false,false");

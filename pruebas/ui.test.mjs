@@ -3,13 +3,13 @@
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
-import { api, entrar, env, w, estado, rutDe, NOMBRES, APELLIDOS, prueba, resumen, ORIGEN } from "./arnes.mjs";
+import { api, entrar, env, w, estado, rutDe, NOMBRES, APELLIDOS, prueba, resumen, ORIGEN, pasarCodigo } from "./arnes.mjs";
 import { COLOR, ESCRITO, CARPETA as CAPTURAS, revisor, recienEstrenado } from "./legible.mjs";
 
 const legible = revisor();
 
 // ---------- Un colegio inventado ----------
-const adm = await entrar("direccion@colegio-ejemplo.test", "Direccion.2026");
+const adm = await entrar("direccion@colegio-ejemplo.test", "Rio.Verde.2026");
 const logo = "data:image/png;base64," + fs.readFileSync(new URL("./logo-ejemplo.png", import.meta.url)).toString("base64");
 await api("/colegio/guardar", { sesion: adm, colegio: { nombre: "Colegio Ejemplo del Valle", corto: "Colegio Ejemplo", color: COLOR, logo,
   cursos: [{ nombre: "7° básico A", asignaturas: ["Lenguaje y Comunicación", "Matemática", "Historia", "Ciencias Naturales", "Inglés", "Educación Física"] }, { nombre: "8° básico A", asignaturas: [] }, { nombre: "1° medio A", asignaturas: [] }],
@@ -105,9 +105,9 @@ p = await ctx.newPage(); vigilar(p, "admin");
 await p.goto(ORIGEN + "/intranet/");
 await p.waitForSelector("#inCorreo");
 await p.fill("#inCorreo", "direccion@colegio-ejemplo.test");
-await p.fill("#inClave", "Direccion.2026");
+await p.fill("#inClave", "Rio.Verde.2026");
 await p.click("#inEntrar button[type=submit]");
-await p.waitForTimeout(1200);
+await pasarCodigo(p); await p.waitForTimeout(400);
 const despues2 = await p.$("text=Ahora no");
 if (despues2) { await despues2.click(); await p.waitForTimeout(300); }
 const c4 = await p.textContent("body");
@@ -146,9 +146,9 @@ p.on("dialog", (d) => d.accept());
 await p.goto(ORIGEN + "/intranet/");
 await p.waitForSelector("#inCorreo");
 await p.fill("#inCorreo", "direccion@colegio-ejemplo.test");
-await p.fill("#inClave", "Direccion.2026");
+await p.fill("#inClave", "Rio.Verde.2026");
 await p.click("#inEntrar button[type=submit]");
-await p.waitForTimeout(1000);
+await pasarCodigo(p); await p.waitForTimeout(400);
 await p.goto(ORIGEN + "/admin/#estudiantes");
 await p.waitForSelector("#adEstArchivo", { state: "attached" });
 await p.setInputFiles("#adEstArchivo", new URL("./estudiantes-ejemplo.csv", import.meta.url).pathname);
@@ -204,9 +204,9 @@ p = await ctx.newPage(); vigilar(p, "celular-admin");
 await p.goto(ORIGEN + "/intranet/");
 await p.waitForSelector("#inCorreo");
 await p.fill("#inCorreo", "direccion@colegio-ejemplo.test");
-await p.fill("#inClave", "Direccion.2026");
+await p.fill("#inClave", "Rio.Verde.2026");
 await p.click("#inEntrar button[type=submit]");
-await p.waitForTimeout(1000);
+await pasarCodigo(p); await p.waitForTimeout(400);
 await p.goto(ORIGEN + "/admin/#profesores");
 await p.waitForTimeout(800);
 await foto(p, "32-celular-admin-profesores");
@@ -220,9 +220,9 @@ p = await ctx.newPage(); vigilar(p, "admin-app");
 await p.goto(ORIGEN + "/intranet/");
 await p.waitForSelector("#inCorreo");
 await p.fill("#inCorreo", "direccion@colegio-ejemplo.test");
-await p.fill("#inClave", "Direccion.2026");
+await p.fill("#inClave", "Rio.Verde.2026");
 await p.click("#inEntrar button[type=submit]");
-await p.waitForTimeout(1000);
+await pasarCodigo(p); await p.waitForTimeout(400);
 await p.goto(ORIGEN + "/admin/#app");
 await p.waitForSelector("[data-a=app-curso]", { timeout: 6000 }).catch(() => null);
 await foto(p, "19-admin-app");
@@ -291,8 +291,13 @@ await p.waitForSelector("[data-a=entrar-equipo]");
 await p.click("[data-a=entrar-equipo]");
 await p.waitForSelector("#apFormEquipo");
 await p.fill("#apFormEquipo input[name=correo]", "direccion@colegio-ejemplo.test");
-await p.fill("#apFormEquipo input[name=clave]", "Direccion.2026");
+await p.fill("#apFormEquipo input[name=clave]", "Rio.Verde.2026");
 await p.click("#apFormEquipo button[type=submit]");
+await p.waitForSelector("#apFormCodigo");
+prueba("la app pide el código del correo en un celular nuevo", /primera vez que entras/.test(await p.textContent("#apFormCodigo")));
+await foto(p, "44b-app-codigo");
+await p.fill("#apFormCodigo input[name=codigo]", estado.codigo);
+await p.click("#apFormCodigo button[type=submit]");
 await p.waitForTimeout(1200);
 await foto(p, "45-app-directivos");
 let te = await p.textContent("body");

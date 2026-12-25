@@ -17,6 +17,9 @@
   const K_EST = "idoc-app-estudiantes", K_ACT = "idoc-app-activo", K_EQ = "idoc-app-equipo", K_MODO = "idoc-app-modo", K_VISTO = "idoc-app-visto", K_CACHE = "idoc-app-datos", K_SYNC = "idoc-app-push", K_NOT = "idoc-app-noticias";
   // La sesión de la intranet (si el profesor ya entró ahí en este equipo, no tiene que volver a entrar)
   const K_INTRANET = "idoc-intranet";
+  // Comprobantes de que en este equipo ya se confirmó con un código al correo (los mismos de la intranet)
+  const K_EQUIPOS = "idoc-equipos";
+  const leerEquipos = () => { const l = leerJSON(K_EQUIPOS, []); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : []; };
 
   let C = null;                 // datos del colegio (/config)
   let estudiantes = leerJSON(K_EST, []).filter((e) => e && e.sesion);
@@ -139,7 +142,12 @@
             <small>Está en la hoja que entregó el colegio (hay un código para el apoderado y otro para el estudiante). Si no la tienes, pídela al profesor jefe.</small></label>
           <button class="ap-btn ap-btn--ancho" type="submit"${st.ocupado ? " disabled" : ""}>${st.ocupado ? "Entrando…" : "Entrar"}</button>
         </form>` : `<div class="ap-tarjeta ap-tarjeta--aviso"><strong>La app para las familias aún no está activa en ${esc(nombre)}.</strong><p>Cuando el colegio la active, entrarás aquí con el RUT del estudiante y tu código.</p></div>`)
-        : `<form class="ap-tarjeta" id="apFormEquipo" novalidate>
+        : st.codigoDe ? `<form class="ap-tarjeta" id="apFormCodigo" novalidate>
+          <p>Es la primera vez que entras en este equipo. Te enviamos un código de 6 números a <strong>${esc(st.codigoDe.oculto)}</strong>. Si no llega, revisa la carpeta de spam.</p>
+          <label class="ap-campo"><span>Código</span><input class="ap-input ap-input--codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+          <button class="ap-btn ap-btn--ancho" type="submit"${st.ocupado ? " disabled" : ""}>${st.ocupado ? "Entrando…" : "Entrar"}</button>
+          <p class="ap-ayuda"><button type="button" class="ap-link" data-a="eq-otra">Volver</button></p>
+        </form>` : `<form class="ap-tarjeta" id="apFormEquipo" novalidate>
           ${yaEquipo ? `<p>Ya entraste a la intranet en este equipo.</p><button class="ap-btn ap-btn--ancho" type="button" data-a="eq-seguir">Seguir con mi cuenta</button><p class="ap-ayuda">O entra con otra cuenta:</p>` : ""}
           <label class="ap-campo"><span>Correo</span><input class="ap-input" name="correo" type="email" autocomplete="username" required></label>
           <label class="ap-campo"><span>Contraseña</span><input class="ap-input" name="clave" type="password" autocomplete="current-password" required></label>
@@ -172,8 +180,20 @@
     if (!correo || !clave) { st.msg = { texto: "Escribe tu correo y tu contraseña.", tipo: "error" }; pintarEntrar(); return; }
     st.ocupado = true; st.msg = null; pintarEntrar();
     try {
-      const j = await api("/curso/entrar", { correo, clave });
+      const j = await api("/curso/entrar", { correo, clave, equipos: leerEquipos() }).catch((e) => { if (e.pideCodigo) return { pideCodigo: true, correo: e.correo, aviso: e.message }; throw e; });
+      if (j.pideCodigo) { st.ocupado = false; st.codigoDe = { correo, oculto: j.correo || correo }; st.msg = j.aviso ? { texto: j.aviso, tipo: "error" } : null; pintarEntrar(); return; }
       guardar(K_EQ, j.sesion); st.ocupado = false; st.msg = null;
+      await abrirEquipo(j.sesion);
+    } catch (e) { st.ocupado = false; st.msg = { texto: e.message, tipo: "error" }; pintarEntrar(); }
+  }
+  async function entrarConCodigo(f) {
+    const codigo = f.codigo.value.replace(/\D/g, "");
+    if (codigo.length !== 6) { st.msg = { texto: "El código tiene 6 números.", tipo: "error" }; pintarEntrar(); return; }
+    st.ocupado = true; st.msg = null; pintarEntrar();
+    try {
+      const j = await api("/curso/verificar", { quien: "profe", id: st.codigoDe.correo, codigo });
+      if (j.equipo) guardar(K_EQUIPOS, JSON.stringify([j.equipo, ...leerEquipos()].slice(0, 12)));
+      guardar(K_EQ, j.sesion); st.ocupado = false; st.codigoDe = null;
       await abrirEquipo(j.sesion);
     } catch (e) { st.ocupado = false; st.msg = { texto: e.message, tipo: "error" }; pintarEntrar(); }
   }
@@ -461,7 +481,7 @@
     const l = asigsMat(), una = l.length === 1;
     const item = (m, desde) => `<article class="ap-mat"><p class="ap-mat__cab">${desde && m.t > desde ? '<span class="ap-nuevo">Nuevo</span>' : ""}<span>${esc(TIPOS_M[m.tipo] || "Material")} · ${esc(cuando(m.t))}</span></p>
         <h3>${esc(m.titulo)}</h3>${m.descripcion ? `<p class="ap-mat__desc">${esc(m.descripcion)}</p>` : ""}${m.autor ? `<p class="ap-ayuda">${esc(m.autor)}</p>` : ""}
-        ${m.enlace ? `<a class="ap-btn ap-btn--chico" href="${esc(m.enlace)}" target="_blank" rel="noopener noreferrer" data-a="mat-enlace" data-id="${esc(m.id)}">Abrir enlace</a>`
+        ${m.enlace ? `<a class="ap-btn ap-btn--chico" href="${esc(/^https:\/\//.test(m.enlace) ? m.enlace : "#")}" target="_blank" rel="noopener noreferrer" data-a="mat-enlace" data-id="${esc(m.id)}">Abrir enlace</a>`
           : `<button type="button" class="ap-btn ap-btn--chico" data-a="mat-bajar" data-id="${esc(m.id)}">Descargar <small>(${esc(String(m.ext || "").toUpperCase())}${m.bytes ? ", " + pesoMat(m.bytes) : ""})</small></button>`}</article>`;
     return `<div><h1 class="ap-h1">Materiales de estudio</h1><p class="ap-sub">Guías, lecturas y presentaciones que los profesores subieron para ${esc(D.estudiante.curso)}.</p></div>
       ${l.length ? l.map((a) => {
@@ -675,6 +695,7 @@
     if (a === "agregar") { st.hoja = false; pintarHoja(); st.entrar = "familia"; st.msg = null; pintarEntrar(); return; }
     if (a === "volver-familia" || a === "entrar-familia") { st.msg = null; st.hoja = false; pintarHoja(); if (estudiantes.length) { guardar(K_MODO, "familia"); await abrirFamilia(); } else { st.entrar = "familia"; pintarEntrar(); } return; }
     if (a === "entrar-equipo") { st.hoja = false; pintarHoja(); st.entrar = "equipo"; st.msg = null; pintarEntrar(); return; }
+    if (a === "eq-otra") { st.codigoDe = null; st.msg = null; pintarEntrar(); return; }
     if (a === "eq-seguir") { await abrirEquipo(sesionEquipo()); return; }
     if (a === "recargar") { st.error = ""; await cargarEstudiante(); pintarFamilia(); return; }
     if (a === "hoja-cerrar") { st.hoja = false; st.salir = false; st.msg = null; pintarHoja(); return; }
@@ -727,6 +748,7 @@
     ev.preventDefault();
     if (f.id === "apFormFamilia") entrarFamilia(f);
     else if (f.id === "apFormEquipo") entrarEquipo(f);
+    else if (f.id === "apFormCodigo") entrarConCodigo(f);
     else if (f.id === "apFormAviso") guardarAviso(f);
   });
   $("apAjustes").addEventListener("click", () => { st.hoja = true; st.msg = null; pintarHoja(); });

@@ -24,6 +24,8 @@ for (const c of colegios) {
     if (e.version !== version) problemas.push(`versión ${e.version}`);
     if (!e.correo) problemas.push("sin correo");
     if (!e.admin) problemas.push("sin cuenta de administración");
+    if (e.llave === "falta") problemas.push("sin LLAVE_SECRETA: instálala con nuevo-colegio.mjs --continuar");
+    if (e.llave === "cambiada") problemas.push("cambió su LLAVE_SECRETA: los códigos de las familias entregados antes no sirven");
     if (e.materiales && !e.drive) problemas.push("banco de materiales encendido, pero sin Google Drive");
     if (e.drive === "error") problemas.push("el Google Drive del colegio no responde (materiales y fotos de las noticias)");
     if (problemaCopias(e.copias)) problemas.push(problemaCopias(e.copias));

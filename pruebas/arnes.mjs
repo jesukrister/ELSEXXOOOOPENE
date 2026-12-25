@@ -53,6 +53,9 @@ import fs from "node:fs";
 import path from "node:path";
 const PUBLICO = new URL("../publico/", import.meta.url).pathname;
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".txt": "text/plain" };
+// Las cabeceras de publico/_headers, como las pone Cloudflare
+const REGLAS = fs.readFileSync(PUBLICO + "_headers", "utf8").split(/\n(?=\/)/).map((b) => { const [ruta, ...l] = b.trim().split("\n"); return [new RegExp("^" + ruta.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$"), l.map((x) => /^\s*([^:]+):\s*(.+)$/.exec(x).slice(1))]; });
+const cabecerasDe = (p) => Object.fromEntries(REGLAS.filter(([r]) => r.test(p)).flatMap(([, l]) => l));
 export const ASSETS = {
   async fetch(req) {
     let p = decodeURIComponent(new URL(req.url).pathname);
@@ -60,14 +63,15 @@ export const ASSETS = {
     const f = path.join(PUBLICO, p);
     if (!f.startsWith(PUBLICO) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
       if (fs.existsSync(f + "/index.html")) return Response.redirect(new URL(req.url).origin + p + "/", 307);
-      return new Response("No encontrado", { status: 404 });
+      return new Response("No encontrado", { status: 404, headers: cabecerasDe(p) });
     }
-    return new Response(fs.readFileSync(f), { headers: { "Content-Type": TIPOS[path.extname(f)] || "application/octet-stream" } });
+    return new Response(fs.readFileSync(f), { headers: { ...cabecerasDe(p), "Content-Type": TIPOS[path.extname(f)] || "application/octet-stream" } });
   },
 };
 
 export const ORIGEN = "https://intranet.colegio-ejemplo.test";
-export const env = { DB, ASSETS, CORREO_URL: "https://correo.prueba/exec", CORREO_CLAVE: "clave-de-prueba", ADMIN_CORREO: "direccion@colegio-ejemplo.test", ADMIN_NOMBRE: "Dirección", COLEGIO_NOMBRE: "Colegio Ejemplo" };
+export const env = { DB, ASSETS, CORREO_URL: "https://correo.prueba/exec", CORREO_CLAVE: "clave-de-prueba", ADMIN_CORREO: "direccion@colegio-ejemplo.test", ADMIN_NOMBRE: "Dirección", COLEGIO_NOMBRE: "Colegio Ejemplo",
+  LLAVE_SECRETA: "llave-secreta-de-prueba", PUSH_PRUEBAS: "push.prueba" };
 
 export const ip = () => "10.9." + Math.floor(Math.random() * 250) + "." + Math.floor(Math.random() * 250);
 // La llamada que más consultas hizo a la base (Cloudflare permite 1.000 por llamada)
@@ -120,6 +124,16 @@ export async function entrar(correo, clave = "Prueba.2026x", extra = {}) {
   if (s2 !== 200) throw new Error("verificar " + s2 + " " + JSON.stringify(j2));
   const [, j3] = await api("/curso/clave", { sesion: j2.sesion, clave }, extra);
   return j3.sesion || j2.sesion;
+}
+
+// Lo mismo en el navegador, después de tocar «Entrar»: si la cuenta lo pide en un equipo nuevo, escribe el código que llegó al
+// correo. Devuelve si lo pidió
+export async function pasarCodigo(p) {
+  await p.waitForSelector("#inCod, #inMenu .in-menu__grupo", { state: "attached" });
+  const pide = !!(await p.$("#inCod"));
+  if (pide) { await p.fill("#inCod", estado.codigo); await p.click("#inCodigo button[type=submit]"); await p.waitForSelector("#inMenu .in-menu__grupo", { state: "attached" }); }
+  sq.exec("DELETE FROM envios_codigo");
+  return pide;
 }
 
 // RUT inventados con dígito verificador correcto

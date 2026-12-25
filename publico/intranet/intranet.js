@@ -39,10 +39,16 @@
   const SIN_APP = "idoc-intranet-sin-app";
   const ADELANTE = "Sentarse adelante";
   // Con PIN: el equipo guarda solo su código de equipo (y el correo, para «Olvidé mi PIN»); la sesión corta va en esta pestaña
-  const EQUIPO = "idoc-intranet-equipo", CORREO = "idoc-intranet-correo", CORTA = "idoc-intranet-corta";
-  const leerCorta = () => { try { return sessionStorage.getItem(CORTA); } catch (e) { return null; } };
-  const guardarCorta = (v) => { try { if (v) sessionStorage.setItem(CORTA, v); else sessionStorage.removeItem(CORTA); } catch (e) { /* sin almacenamiento */ } };
+  const EQUIPO = "idoc-intranet-equipo", CORREO = "idoc-intranet-correo";
+  const { leer: leerCorta, guardar: guardarCorta } = window.SESION_CORTA;
   const conPin = () => !!leer(EQUIPO);
+  // Comprobantes de que en este equipo ya se confirmó con un código al correo (los firma el servidor y no dicen de quién son)
+  const EQUIPOS = "idoc-equipos";
+  const leerEquipos = () => { try { const l = JSON.parse(leer(EQUIPOS) || "[]"); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : []; } catch (e) { return []; } };
+  const guardarEquipo = (x) => { if (x) guardar(EQUIPOS, JSON.stringify([x, ...leerEquipos().filter((y) => y !== x)].slice(0, 12))); };
+  // Un computador que usan varias personas (se marca al entrar y queda marcado): la sesión vive solo en esta pestaña y dura 12 horas
+  const COMPARTIDO = "idoc-intranet-compartido", compartido = () => leer(COMPARTIDO) === "1";
+  const anotarCompartido = () => { const x = $("inCompartido"); if (x) guardar(COMPARTIDO, x.checked ? "1" : null); };
   /* «Notas de todos los cursos» (/intranet/?panel): para las cuentas con «Administración». Usa la misma sesión de la
      intranet, muestra todos los cursos y solo sus notas. */
   const PANEL = new URLSearchParams(location.search).has("panel");
@@ -52,6 +58,7 @@
     const x = leerCorta() || leer(SESION);
     return x ? "Sesion " + x : "";
   }
+  const pideClave = (e) => !!(PANEL && e && e.datos && e.datos.pideClave);
   if (PANEL) {
     document.title = "Notas de todos los cursos";
     const t = document.querySelector(".barra__texto strong");
@@ -133,6 +140,7 @@
     instantanea();
     const copia = conBorr() && hayBorrPropio();
     if (PANEL && e && (e.salir || /token/.test(e.message || ""))) { st.paso = "panelSin"; pintar(); return; }
+    if (pideClave(e)) { st.paso = "panelClave"; st.msg = null; pintar(); return; }
     if (e && e.salir && sesion) { salir(); mensaje("Tu sesión venció. Vuelve a entrar." + (copia ? " Lo que escribiste quedó guardado en este equipo: al entrar, toca «Recuperar»." : ""), "error"); return; }
     // Un módulo que el colegio apagó: se avisa y se vuelve al inicio (la intranet sigue)
     if (e && e.apagada) { if (info) { location.hash = ""; mensaje("Esa parte de la intranet no está activa en tu colegio.", "error"); return; } st.paso = "apagada"; pintar(); return; }
@@ -146,7 +154,8 @@
       quitarBorr(() => true);
     }
     sesion = ""; info = null; cur = null; guardar(SESION, null); guardarCorta(null);
-    if (aMano) { guardar(SIN_APP, "1"); guardar(EQUIPO, null); }
+    // (la app del colegio pudo tomar esta misma cuenta: también se cierra)
+    if (aMano) { guardar(SIN_APP, "1"); guardar(EQUIPO, null); guardar("idoc-app-equipo", null); }
     st.ev = null; st.evCambios = false; st.versiones = null; st.importar = null;
     st = { ...st, paso: "entrar", editApoyo: null, sala: null, elegido: "", cambios: false, msg: null, anot: null, cl: null, fe: null, av: null, ag: null, agBorrar: null, plPre: null, plQuitar: null, oaEdit: null, oaGuardado: "", inf: null, en: null, enForm: null, enEst: null, enVer: null, enBorrar: null, al: null, mat: null, matForm: null, matArchivo: null, matBorrar: "", matPanel: null, not: null, notError: "" };
     if (st.matSube) st.matSube.abort();
@@ -158,6 +167,16 @@
     if (conPin()) st.paso = "pin";
     pintar();
   }
+
+  // Con PIN o en un computador compartido: 30 minutos sin tocar nada y se cierra (lo que se estaba escribiendo queda guardado)
+  window.SESION_CORTA.alDormir(() => {
+    if (PANEL) { guardarCorta(null); if (st.paso !== "panelSin") { st.paso = "panelSin"; pintar(); } return; }
+    if (!sesion) return;
+    instantanea();
+    const copia = conBorr() && hayBorrPropio();
+    salir();
+    mensaje(`Pasaron 30 minutos sin uso y cerramos tu sesión.${copia ? " Lo que estabas escribiendo quedó guardado: al entrar, toca «Recuperar»." : ""}`, "ok");
+  });
 
   /* ---------- Navegación: #c=<curso>&p=apoyos|sala (el botón «atrás» del celular vuelve a la lista) ---------- */
   const ruta = () => { const p = new URLSearchParams(location.hash.slice(1)); return { curso: p.get("c") || "", vista: PANEL ? "" : p.get("v") || "", k: p.get("k") || "", e: p.get("e") || "", s: p.get("s") || "", m: p.get("m") || "", f: p.get("f") || "", pestana: PANEL ? "notas" : ["sala", "notas", "apoyos", "graficos", "observaciones"].includes(p.get("p")) ? p.get("p") : (info && info.notas ? "notas" : "apoyos") }; };
@@ -274,6 +293,7 @@
         </section>`;
       return;
     }
+    if (st.paso === "panelClave") return pintarPanelClave(c);
     if (!info) { c.innerHTML = '<p class="vacio">Cargando…</p>'; return; }
     const r = ruta();
     if (r.curso && info.cursos.some((x) => x.curso === r.curso)) return pintarCurso(c, r);
@@ -291,6 +311,7 @@
         <form id="inEntrar" class="in-form" novalidate>
           <label class="campo">Correo del colegio<input id="inCorreo" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="nombre@colegio.cl" value="${esc(st.correo)}" required></label>
           <label class="campo">Contraseña<input id="inClave" type="password" autocomplete="current-password" required></label>
+          <label class="casilla in-compartido"><input id="inCompartido" type="checkbox"${compartido() ? " checked" : ""}><span>Este computador lo usan otras personas<small>Tu sesión se cierra sola al cerrar la pestaña o a los 30 minutos sin uso.</small></span></label>
           <div id="inMsg">${msgHtml()}</div>
           <button type="submit" class="btn btn--grande">Entrar</button>
         </form>
@@ -299,15 +320,20 @@
     $("inEntrar").addEventListener("submit", (e) => {
       e.preventDefault();
       const correo = $("inCorreo").value.trim(), clave = $("inClave").value;
-      st.correo = correo;
+      st.correo = correo; anotarCompartido();
       if (!correo || !clave) { mensaje("Escribe tu correo y tu contraseña."); return; }
-      trabajar(async () => { const j = await pedir("/curso/entrar", { correo, clave }); await entrarCon(j.sesion, false); });
+      trabajar(async () => {
+        const j = await pedir("/curso/entrar", { correo, clave, corta: compartido(), equipos: leerEquipos() }).catch((e) => { if (e.datos && e.datos.pideCodigo) return e.datos; throw e; });
+        // Equipo nuevo: falta el código que llega al correo (cuentas de administración y dirección, o todas si el colegio lo pide)
+        if (j.pideCodigo) { st.segundoPaso = true; st.correoOculto = j.correo || correo; st.paso = "codigo"; st.msg = j.error ? { texto: j.error, tipo: "error" } : null; pintar(); return; }
+        await entrarCon(j.sesion, false);
+      });
     });
   }
   function pintarCodigo(c) {
     c.innerHTML = `<section class="tarjeta in-entrar">
         <h1 class="in-h1">Revisa tu correo</h1>
-        <p class="in-ayuda">Te enviamos un código de 6 números a <strong>${esc(st.correoOculto || st.correo)}</strong>. Si no llega, revisa la carpeta de spam.</p>
+        <p class="in-ayuda">${st.segundoPaso ? "Es la primera vez que entras en este equipo. " : ""}Te enviamos un código de 6 números a <strong>${esc(st.correoOculto || st.correo)}</strong>. Si no llega, revisa la carpeta de spam.</p>
         <form id="inCodigo" class="in-form" novalidate>
           <label class="campo">Código<input id="inCod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required></label>
           <div id="inMsg">${msgHtml()}</div>
@@ -320,8 +346,9 @@
       const codigo = $("inCod").value.replace(/\D/g, "");
       if (codigo.length !== 6) { mensaje("El código tiene 6 números."); return; }
       trabajar(async () => {
-        const j = await pedir("/curso/verificar", { quien: "profe", id: st.correo, codigo });
-        sesion = j.sesion; sesionDeApp = false;
+        const j = await pedir("/curso/verificar", { quien: "profe", id: st.correo, codigo, corta: compartido() });
+        sesion = j.sesion; sesionDeApp = false; guardarEquipo(j.equipo);
+        if (st.segundoPaso) { st.segundoPaso = false; await entrarCon(sesion, false); return; }
         // «Olvidé mi PIN»: con el código basta; se crea otro PIN (la contraseña no cambia)
         if (st.recuperarPin) { st.recuperarPin = false; await entrarCon(sesion, false); if (info) { st.paso = "pinNuevo"; st.msg = null; pintar(); } return; }
         st.paso = "clave"; st.msg = null; pintar();
@@ -332,11 +359,11 @@
   function pintarClave(c) {
     c.innerHTML = `<section class="tarjeta in-entrar">
         <h1 class="in-h1">Crea tu contraseña</h1>
-        <p class="in-ayuda">Al menos 8 caracteres. Si ya tenías una, esta la reemplaza.</p>
+        <p class="in-ayuda">Al menos 10 caracteres. Lo más fácil de recordar y difícil de adivinar son tres palabras sin relación. Si ya tenías una, esta la reemplaza.</p>
         <form id="inClaveNueva" class="in-form" novalidate>
           <input type="email" autocomplete="username" value="${esc(st.correo)}" hidden>
-          <label class="campo">Contraseña nueva<input id="inC1" type="password" autocomplete="new-password" minlength="8" required></label>
-          <label class="campo">Repítela<input id="inC2" type="password" autocomplete="new-password" minlength="8" required></label>
+          <label class="campo">Contraseña nueva<input id="inC1" type="password" autocomplete="new-password" minlength="10" required></label>
+          <label class="campo">Repítela<input id="inC2" type="password" autocomplete="new-password" minlength="10" required></label>
           <div id="inMsg">${msgHtml()}</div>
           <button type="submit" class="btn btn--grande">Guardar y entrar</button>
         </form>
@@ -344,10 +371,33 @@
     $("inClaveNueva").addEventListener("submit", (e) => {
       e.preventDefault();
       const a = $("inC1").value, b = $("inC2").value;
-      if (a.length < 8) { mensaje("La contraseña debe tener al menos 8 caracteres."); return; }
+      if (a.length < 10) { mensaje("La contraseña debe tener al menos 10 caracteres."); return; }
       if (a !== b) { mensaje("Las dos contraseñas no son iguales."); return; }
-      trabajar(async () => { const j = await pedir("/curso/clave", { sesion, clave: a }); await entrarCon(j.sesion || sesion, false); });
+      trabajar(async () => { const j = await pedir("/curso/clave", { sesion, clave: a }); guardarEquipo(j.equipo); await entrarCon(j.sesion || sesion, false); });
     });
+  }
+  // «Notas de todos los cursos» muestra a todo el colegio: pide la contraseña una vez al día
+  function pintarPanelClave(c) {
+    c.innerHTML = `<section class="tarjeta in-entrar">
+        <h1 class="in-h1">Escribe tu contraseña</h1>
+        <p class="in-ayuda">Aquí se ven las notas de todo el colegio: por seguridad, se pide una vez al día.</p>
+        <form id="inPanelClave" class="in-form" novalidate>
+          <label class="campo">Contraseña<input id="inPClave" type="password" autocomplete="current-password" required></label>
+          <div id="inMsg">${msgHtml()}</div>
+          <button type="submit" class="btn btn--grande">Seguir</button>
+        </form>
+      </section>`;
+    $("inPanelClave").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const clave = $("inPClave").value;
+      if (!clave) { mensaje("Escribe tu contraseña."); return; }
+      trabajar(async () => {
+        const j = await pedir("/colegio/confirmar", { sesion: leerCorta() || leer(SESION), clave });
+        if (leerCorta()) guardarCorta(j.sesion); else guardar(SESION, j.sesion);
+        credPanel = credencialesPanel(); await entrarCon("panel", false);
+      });
+    });
+    $("inPClave").focus();
   }
   async function entrarCon(s, deApp) {
     sesion = s; sesionDeApp = !!deApp;
@@ -357,6 +407,7 @@
       if (e && e.apagada) { if (!deApp) guardar(SESION, sesion); st.paso = "apagada"; pintar(); return; }
       // La sesión ya no sirve: a entrar de nuevo (la de la app no se toca)
       if (PANEL && e && (e.salir || /token/.test(e.message || ""))) { st.paso = "panelSin"; pintar(); return; }
+      if (pideClave(e)) { st.paso = "panelClave"; pintar(); return; }
       if (e && e.salir) {
         sesion = ""; sesionDeApp = false; guardar(SESION, null); guardarCorta(null);
         st.paso = conPin() ? "pin" : "entrar"; pintar(); if (!deApp && !conPin()) mensaje("Tu sesión venció. Vuelve a entrar."); return;
@@ -366,7 +417,7 @@
     }
     if (info.nuevaSesion) { sesion = info.nuevaSesion; if (deApp) sesionDeApp = false; }
     if (!PANEL && (!deApp || info.nuevaSesion)) {
-      if (conPin()) guardarCorta(sesion); else guardar(SESION, sesion);
+      if (conPin() || compartido()) { guardarCorta(sesion); guardar(SESION, null); } else guardar(SESION, sesion);
       guardar(SIN_APP, null);
     }
     $("quien").textContent = PANEL ? nombreColegio() : [info.nombre, nombreColegio()].filter(Boolean).join(" · ");
@@ -553,6 +604,7 @@
 
   /* ---------- Páginas del menú: elegir el curso, Jefatura, Mi perfil y las que vienen «Pronto» ---------- */
   function htmlPin() {
+    if (compartido() && !conPin()) return '<div class="tarjeta in-pin-caja"><strong>Marcaste que este computador lo usan otras personas.</strong><p class="in-ayuda">Tu sesión se cierra sola al cerrar la pestaña, o a las 12 horas. Si te vas antes, toca «Cerrar sesión».</p></div>';
     return `<div class="tarjeta in-pin-caja">${conPin()
       ? '<strong>Esta intranet está protegida con tu PIN.</strong><div class="in-fila-botones"><button type="button" class="btn-texto" data-a="pin-cambiar">Cambiar PIN</button><button type="button" class="btn-texto" data-a="pin-quitar">Quitar PIN</button></div>'
       : '<strong>Ya no tienes que volver a entrar en este equipo.</strong><p class="in-ayuda">Si quieres, protégela con un PIN de 4 números: se pide al abrir la intranet.</p><button type="button" class="btn btn--suave btn--chico" data-a="pin-cambiar">Poner un PIN</button>'}</div>`;
@@ -1595,6 +1647,7 @@
     const lista = todas.filter((x) => (!filtro || x.curso === filtro) && (!r.e || x.est === r.e));
     const quien = r.e && lista[0] ? lista[0].nombre : "";
     // Acuerdos sin cumplir que se revisan hasta en una semana (o ya vencieron)
+    const sinConfirmar = (st.en.datos.porConfirmar || []).length ? `<p class="in-ayuda">La administración del colegio aún no confirma que eres profesor/a jefe de ${esc(listaY(st.en.datos.porConfirmar))}: por ahora ves solo las entrevistas que registraste tú.</p>` : "";
     const porRevisar = lista.flatMap((x) => x.acuerdos.map((a, i) => ({ x, a, i }))).filter(({ a }) => !a.hecho && a.f && a.f <= masDias(hoy, 7)).sort((p, q) => p.a.f.localeCompare(q.a.f));
     const casilla = (x, a, i) => (x.mio ? `<label class="in-en-hecho"><input type="checkbox" data-hecho-ac="1" data-id="${x.id}" data-i="${i}"${a.hecho ? " checked" : ""}><span>Cumplido</span></label>` : a.hecho ? '<span class="in-est in-est--hecha">Cumplido</span>' : "");
     const revisar = porRevisar.length ? `<section class="tarjeta in-en-revisar"><h2>Acuerdos por revisar</h2><ul>${porRevisar.map(({ x, a, i }) => `<li><span class="in-en-revisar__t"><strong>${esc(a.t)}</strong><small>${esc(x.nombre)} · ${esc(x.curso)} · ${fechaSeg(a.f, hoy)}</small></span>${casilla(x, a, i)}</li>`).join("")}</ul></section>` : "";
@@ -1615,7 +1668,7 @@
           <td data-l=""><button type="button" class="btn-texto" data-a="en-ver" data-id="${x.id}" aria-expanded="${abierta}">${abierta ? "Cerrar" : "Ver"}</button></td></tr>${det}`;
     };
     const chips = cursos.length > 1 ? `<nav class="in-pares in-en-cursos" aria-label="Curso">${["", ...cursos].map((k) => `<a class="in-par in-par--solo" href="${hashSeg({ v: "entrevistas", k })}"${k === filtro && !r.e ? ' aria-current="true"' : ""}><span class="in-par__c">${esc(k || "Todos los cursos")}</span></a>`).join("")}</nav>` : "";
-    c.innerHTML = top + `<div class="in-fila-botones in-ag-barra"><button type="button" class="btn" data-a="en-nueva">+ Registrar entrevista</button></div>` + chips
+    c.innerHTML = top + `<div class="in-fila-botones in-ag-barra"><button type="button" class="btn" data-a="en-nueva">+ Registrar entrevista</button></div>` + sinConfirmar + chips
       + (r.e ? `<p class="in-en-filtro">Entrevistas de <strong>${esc(quien || "este estudiante")}</strong> · <a href="${hashSeg({ v: "entrevistas", k: filtro })}">Ver todas</a></p>` : "") + revisar
       + (lista.length ? `<div class="in-tabla-marco"><table class="in-tabla in-tabla--cartas in-en-tabla"><colgroup><col class="in-en-c1"><col><col><col class="in-en-c4"><col class="in-en-c5"></colgroup>
           <thead><tr><th scope="col">Fecha</th><th scope="col">Estudiante</th><th scope="col">Motivo</th><th scope="col">Acuerdos</th><th scope="col"><span class="in-oculto">Ver</span></th></tr></thead>
@@ -2374,9 +2427,7 @@
       ${info.anotaciones || info.extensiones || info.ordenTodos ? `<div class="in-fila-botones">${info.anotaciones ? `<a class="btn btn--suave in-anot-ir" href="#v=anotaciones">${MICO.anotacion}<span>Anotaciones de mis cursos</span></a>` : ""}${info.extensiones ? `<a class="btn btn--suave in-anot-ir" href="#v=extensiones">${MICO.pieza}<span>Biblioteca de extensiones</span></a>` : ""}${info.ordenTodos ? `<a class="btn btn--suave in-anot-ir" href="#v=orden">${MICO.numeros}<span>Orden de las listas</span></a>` : ""}</div>` : ""}
       ${cursos.length ? `<ul class="in-cursos">${cursos.map(fila).join("")}</ul>`
         : '<div class="tarjeta"><strong>Aún no tienes cursos en la lista del colegio.</strong><p>Pide a la administración del colegio que te agregue con tus cursos.</p></div>'}
-      <div class="tarjeta in-pin-caja">${conPin()
-        ? '<strong>Esta intranet está protegida con tu PIN.</strong><div class="in-fila-botones"><button type="button" class="btn-texto" data-a="pin-cambiar">Cambiar PIN</button><button type="button" class="btn-texto" data-a="pin-quitar">Quitar PIN</button></div>'
-        : '<strong>Ya no tienes que volver a entrar en este equipo.</strong><p class="in-ayuda">Si quieres, protégela con un PIN de 4 números: se pide al abrir la intranet.</p><button type="button" class="btn btn--suave btn--chico" data-a="pin-cambiar">Poner un PIN</button>'}</div>
+      ${htmlPin()}
       <p class="pie-nota in-pie">Entraste como ${esc(info.nombre || "profesor/a")}. <button type="button" class="btn-texto" data-a="salir">Cerrar sesión</button></p>`;
   }
 
@@ -2395,7 +2446,7 @@
       : cur.jefeNombre ? `<p class="in-jefe in-noprint">Profesor/a jefe: <strong>${esc(cur.jefeNombre)}</strong></p>` : "";
     const marcarse = !cur.jefe && cur.puedeMarcarse ? `<div class="tarjeta in-marcarse in-noprint">
         <strong>¿Eres el profesor o la profesora jefe de ${esc(r.curso)}?</strong>
-        <p>Este curso aún no tiene profesor/a jefe en la intranet. Márcalo para anotar a los estudiantes con apoyo y armar el orden de la sala. La administración del colegio lo puede corregir.</p>
+        <p>Este curso aún no tiene profesor/a jefe en la intranet. Márcalo para anotar a los estudiantes con apoyo y armar el orden de la sala. Cuando la administración del colegio lo confirme, verás también las entrevistas que registren otros profesores del curso.</p>
         <button type="button" class="btn btn--chico" data-a="marcarme">Sí, soy profesor/a jefe de este curso</button>
       </div>` : "";
     const conObs = !PANEL && !!cur.jefe && !!info.observaciones;
@@ -2647,6 +2698,7 @@
         try {
           const j = await pedir("/curso/pin/entrar", { equipo: leer(EQUIPO), pin });
           guardarCorta(j.sesion); await entrarCon(j.sesion, false);
+          if (j.fallidos && info) mensaje(`Antes de ahora hubo ${plural(j.fallidos, "intento", "intentos")} con un PIN equivocado en este equipo. Si no fuiste tú, cambia el PIN.`);
         } catch (e) {
           t.value = "";
           if (e && e.sinPin) { guardar(EQUIPO, null); st.paso = "entrar"; pintar(); }
@@ -3217,10 +3269,10 @@
       return [i + 1, e.nombre, ...(dos ? [val(par[0]), val(par[1])] : []), typeof n === "number" ? coma(n.toFixed(1)) : ""]; });
     bajarXls(`${cur.curso} - ${x.asignatura || ""} - ${x.tipo} ${x.titulo || "sin título"}`, enc, filas);
   }
-  // Un .xls (tabla HTML que abre Excel); el nombre del archivo, sin tildes ni símbolos (algunos navegadores los rechazan)
+  // Un .xls (tabla HTML que abre Excel; un texto que parta con = + - @ va marcado como texto, para que no sea una fórmula); el nombre del archivo, sin tildes ni símbolos (algunos navegadores los rechazan)
   function bajarXls(nombre, enc, filas) {
     const html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1">'
-      + "<tr>" + enc.map((c) => `<th>${esc(c)}</th>`).join("") + "</tr>" + filas.map((f) => "<tr>" + f.map((c) => `<td>${esc(c)}</td>`).join("") + "</tr>").join("") + "</table></body></html>";
+      + "<tr>" + enc.map((c) => `<th>${esc(c)}</th>`).join("") + "</tr>" + filas.map((f) => "<tr>" + f.map((c) => `<td${/^[=+\-@]/.test(c) ? ' style=\'mso-number-format:"\\@"\'' : ""}>${esc(c)}</td>`).join("") + "</tr>").join("") + "</table></body></html>";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + html], { type: "application/vnd.ms-excel" }));
     a.download = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[°º]/g, "").replace(/[^\x20-\x7e]/g, "").replace(/[\\/:*?"<>|]+/g, "-") + ".xls";
@@ -3961,13 +4013,13 @@
     if (a === "cy-actualizar") { enviarDatosCY(true); return; }
     if (a === "primera") {
       const correo = ($("inCorreo") && $("inCorreo").value.trim()) || st.correo;
-      st.correo = correo;
+      st.correo = correo; st.segundoPaso = false; anotarCompartido();
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(correo)) { mensaje("Escribe primero tu correo del colegio."); return; }
       trabajar(async () => { const j = await pedir("/curso/codigo", { quien: "profe", id: correo }); st.correoOculto = j.correo || correo; st.paso = "codigo"; st.msg = null; pintar(); });
       return;
     }
     if (a === "otro-codigo") { trabajar(async () => { const j = await pedir("/curso/codigo", { quien: "profe", id: st.correo }); st.correoOculto = j.correo || st.correo; mensaje("Te enviamos un código nuevo.", "ok"); }); return; }
-    if (a === "volver-entrar") { st.paso = "entrar"; st.msg = null; pintar(); return; }
+    if (a === "volver-entrar") { st.paso = "entrar"; st.segundoPaso = false; st.msg = null; pintar(); return; }
     if (a === "reintentar") { if (sesion) entrarCon(sesion, sesionDeApp); else { st.paso = "entrar"; pintar(); } return; }
     if (a === "curso") { st.msg = null; if (b.dataset.s != null) st.evFiltro = b.dataset.s; ir(b.dataset.c, b.dataset.p || ""); return; }
     if (a === "anot-curso") { st.msg = null; location.hash = hashAnot({ k: b.dataset.c }); return; }
@@ -4005,7 +4057,7 @@
     if (a === "pin-olvide") {
       const correo = leer(CORREO);
       if (!correo) { guardar(EQUIPO, null); st.paso = "entrar"; st.msg = null; pintar(); mensaje("Entra con tu correo y tu contraseña (o «Primera vez u olvidé mi contraseña»). Después puedes crear otro PIN.", "ok"); return; }
-      st.correo = correo; st.recuperarPin = true;
+      st.correo = correo; st.recuperarPin = true; st.segundoPaso = false;
       trabajar(async () => { const j = await pedir("/curso/codigo", { quien: "profe", id: correo }); st.correoOculto = j.correo || correo; st.paso = "codigo"; st.msg = null; pintar(); });
       return;
     }
@@ -4013,11 +4065,11 @@
     if (a === "pin-cambiar") { st.paso = "pinNuevo"; st.msg = null; pintar(); return; }
     if (a === "pin-cancelar") { st.paso = info ? "listo" : "entrar"; st.msg = null; if (info) mostrar(); else pintar(); return; }
     if (a === "pin-quitar") {
-      if (!confirm("¿Quitar el PIN? La intranet se abrirá sin pedirlo en este equipo.")) return;
+      if (!confirm("¿Quitar el PIN? La próxima vez entrarás en este equipo con tu correo y tu contraseña.")) return;
       trabajar(async () => {
         const j = await conSesion("/curso/pin/quitar", { equipo: leer(EQUIPO) });
-        guardar(EQUIPO, null); guardarCorta(null); sesion = j.sesion; guardar(SESION, sesion);
-        st.msg = { texto: "Listo: se quitó el PIN.", tipo: "ok" }; pintar();
+        guardar(EQUIPO, null); sesion = j.sesion; guardarCorta(sesion);
+        st.msg = { texto: "Listo: se quitó el PIN. La próxima vez entras con tu contraseña.", tipo: "ok" }; pintar();
       });
       return;
     }
@@ -4248,14 +4300,16 @@
      Si se corta internet, se cierra la pestaña o vence la sesión antes de «Guardar», al volver aparece «Quedó sin guardar en
      este equipo» con «Recuperar» y «Descartar» (en el inicio y en la pantalla donde estaba). Cada vez que se abre un editor
      escribe en su propia copia, así una copia vieja no se pisa con lo nuevo. Se borra al guardar, al cancelar, al cerrar
-     sesión (avisa antes) y a los 14 días. Solo guarda los ids de los estudiantes (nunca el RUT) y lo que escribió el profesor. */
+     sesión (avisa antes) y a los 14 días. Solo guarda los ids de los estudiantes (nunca el RUT) y lo que escribió el profesor.
+     En un computador compartido la copia queda solo en la pestaña: al cerrarla no queda nada de los estudiantes en el equipo. */
   const BORR = "idoc-intranet-borradores", BORR_DIAS = 14, BORR_MAX = 40;
   const ICO_BORR = ico('<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/>');
   const conBorr = () => !!(info && info.borradores);
   const yoBorr = () => (PANEL ? "panel" : String((info && info.correo) || "").toLowerCase());
   const azarBorr = () => Math.random().toString(36).slice(2, 8);
   const vigenteBorr = (d) => !!d && typeof d === "object" && d.datos && d.t > Date.now() - BORR_DIAS * 864e5;
-  function todosBorr() { try { const o = JSON.parse(leer(BORR) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  const dondeCopia = () => (compartido() ? sessionStorage : localStorage);
+  function todosBorr() { try { const o = JSON.parse(dondeCopia().getItem(BORR) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
   function misBorr() {
     const m = yoBorr() ? todosBorr()[yoBorr()] : null;
     return m && typeof m === "object" ? Object.fromEntries(Object.entries(m).filter(([, d]) => vigenteBorr(d))) : {};
@@ -4270,7 +4324,7 @@
     fn(m);
     Object.keys(m).sort((a, b) => m[b].t - m[a].t).slice(BORR_MAX).forEach((k) => { delete m[k]; });
     if (Object.keys(m).length) o[yo] = m; else delete o[yo];
-    try { if (Object.keys(o).length) localStorage.setItem(BORR, JSON.stringify(o)); else localStorage.removeItem(BORR); borrFallo = false; return true; }
+    try { const l = dondeCopia(); if (Object.keys(o).length) l.setItem(BORR, JSON.stringify(o)); else l.removeItem(BORR); borrFallo = false; return true; }
     catch (e) { if (!borrFallo) { borrFallo = true; mensaje("No se pudo guardar una copia en este equipo (el navegador no tiene espacio o no lo permite). Guarda pronto."); } return false; }
   }
   function ponerBorr(k, d) {
@@ -4511,7 +4565,9 @@
       return;
     }
     // Con PIN en este equipo: se pide el PIN (salvo que esta pestaña ya lo haya escrito)
-    if (conPin()) { const c = leerCorta(); if (c) { await entrarCon(c, false); return; } st.paso = "pin"; pintar(); return; }
+    const corta = leerCorta();
+    if (corta) { await entrarCon(corta, false); return; }
+    if (conPin()) { st.paso = "pin"; pintar(); return; }
     const propia = leer(SESION);
     if (propia) { await entrarCon(propia, false); return; }
     st.paso = "entrar";
